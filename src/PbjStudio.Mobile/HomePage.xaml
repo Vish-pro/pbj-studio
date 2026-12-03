@@ -10,6 +10,7 @@
             <Label Text="Recent" TextColor="White" FontSize="18" FontAttributes="Bold" Margin="0,16,0,0" x:Name="RecentTitle" />
             <VerticalStackLayout x:Name="RecentList" Spacing="8" />
             <Label Text="Tools" TextColor="White" FontSize="18" FontAttributes="Bold" Margin="0,16,0,0" />
+            <Label Text="Open a PDF, then tap Tools at the top for pages, edit, comment, forms, redact, protect and export." TextColor="White" Opacity="0.7" FontSize="14" />
             <VerticalStackLayout x:Name="ToolList" Spacing="8" />
             <Button Text="Engine test" Clicked="OnEngineTest" BackgroundColor="Black" TextColor="White" BorderColor="White" BorderWidth="1" CornerRadius="0" Margin="0,24,0,0" />
         </VerticalStackLayout>

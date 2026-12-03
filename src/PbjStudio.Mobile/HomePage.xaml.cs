@@ -4,12 +4,13 @@ public partial class HomePage : ContentPage
 {
     public const string StoreUrl = "https://apps.microsoft.com/detail/9mxwrfsnvq4x";
 
-    // Tools of the desktop app. Ready ones open; others say they are coming in a later test version.
+    public static readonly FilePickerFileType PdfType = new(new Dictionary<DevicePlatform, IEnumerable<string>>
+        { [DevicePlatform.Android] = ["application/pdf"] });
+
     private static readonly (string Name, bool Ready)[] Tools =
     [
-        ("Multi-Sign (DSC)", false), ("View and search", true), ("Comment", false), ("Fill Forms", false),
-        ("Organize Pages", false), ("Multiple PDFs", false), ("Combine Files", false), ("Edit", false),
-        ("Redact", false), ("Protect", false), ("Export", false), ("OCR", false), ("Scan Cleaner", false),
+        ("Multi-Sign (DSC)", false), ("Combine PDFs", true), ("Pictures to PDF", true),
+        ("OCR", false), ("Scan Cleaner", false),
     ];
 
     public HomePage()
@@ -26,7 +27,8 @@ public partial class HomePage : ContentPage
             button.Clicked += async (_, _) =>
             {
                 if (dsc) await ShowDscMessage(this);
-                else if (ready) OnOpen(null, EventArgs.Empty);
+                else if (name == "Combine PDFs") await CombineAsync();
+                else if (name == "Pictures to PDF") await PicturesAsync();
                 else await DisplayAlertAsync(name, "Coming in the next test version.", "OK");
             };
             ToolList.Children.Add(button);
@@ -62,8 +64,7 @@ public partial class HomePage : ContentPage
             var picked = await FilePicker.Default.PickAsync(new PickOptions
             {
                 PickerTitle = "Choose a PDF",
-                FileTypes = new FilePickerFileType(new Dictionary<DevicePlatform, IEnumerable<string>>
-                    { [DevicePlatform.Android] = ["application/pdf"] }),
+                FileTypes = PdfType,
             });
             if (picked is null) return;
             var path = await Recent.CopyIn(picked);
@@ -73,6 +74,36 @@ public partial class HomePage : ContentPage
         {
             await DisplayAlertAsync("Could not open", ex.Message, "OK");
         }
+    }
+
+    private async Task CombineAsync()
+    {
+        try
+        {
+            var picked = (await FilePicker.Default.PickMultipleAsync(new PickOptions { PickerTitle = "Choose the PDFs to combine", FileTypes = PdfType }))?.ToList();
+            if (picked is null || picked.Count < 2) { if (picked?.Count == 1) await DisplayAlertAsync("Combine PDFs", "Choose two or more PDFs.", "OK"); return; }
+            var inputs = new List<string>();
+            foreach (var f in picked) inputs.Add(await Recent.CopyIn(f, remember: false));
+            var output = await Recent.NewFile("Combined.pdf");
+            await Task.Run(() => KcsPdfSigner.Core.Documents.PdfPageOps.Merge(inputs, output));
+            await Navigation.PushAsync(new ViewerPage(output));
+        }
+        catch (Exception ex) { await DisplayAlertAsync("Combine PDFs", ex.Message, "OK"); }
+    }
+
+    private async Task PicturesAsync()
+    {
+        try
+        {
+            var picked = (await FilePicker.Default.PickMultipleAsync(new PickOptions { PickerTitle = "Choose pictures", FileTypes = FilePickerFileType.Images }))?.ToList();
+            if (picked is null || picked.Count == 0) return;
+            var inputs = new List<string>();
+            foreach (var f in picked) inputs.Add(await Recent.CopyIn(f, remember: false));
+            var output = await Recent.NewFile("Pictures.pdf");
+            await Task.Run(() => KcsPdfSigner.Core.Documents.PdfPageOps.ImagesToPdf(inputs, output));
+            await Navigation.PushAsync(new ViewerPage(output));
+        }
+        catch (Exception ex) { await DisplayAlertAsync("Pictures to PDF", ex.Message, "OK"); }
     }
 
     private async void OnEngineTest(object? sender, EventArgs e) => await Navigation.PushAsync(new EngineTestPage());

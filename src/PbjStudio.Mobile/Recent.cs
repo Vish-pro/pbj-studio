@@ -6,15 +6,26 @@ public static class Recent
     private static string Folder => Path.Combine(FileSystem.AppDataDirectory, "documents");
     private const string Key = "recent";
 
-    public static async Task<string> CopyIn(FileResult picked)
+    public static async Task<string> CopyIn(FileResult picked, bool remember = true)
     {
         Directory.CreateDirectory(Folder);
-        var target = Path.Combine(Folder, picked.FileName);
+        var target = remember ? Path.Combine(Folder, picked.FileName) : Doc.TempFile(Path.GetExtension(picked.FileName));
         await using (var source = await picked.OpenReadAsync())
         await using (var dest = File.Create(target))
             await source.CopyToAsync(dest);
-        Add(target);
+        if (remember) Add(target);
         return target;
+    }
+
+    /// <summary>A new file name in the documents folder (Combined.pdf, Combined (2).pdf, ...), remembered as recent.</summary>
+    public static Task<string> NewFile(string name)
+    {
+        Directory.CreateDirectory(Folder);
+        var target = Path.Combine(Folder, name);
+        for (var n = 2; File.Exists(target); n++)
+            target = Path.Combine(Folder, $"{Path.GetFileNameWithoutExtension(name)} ({n}){Path.GetExtension(name)}");
+        Add(target);
+        return Task.FromResult(target);
     }
 
     public static List<string> Load() =>
