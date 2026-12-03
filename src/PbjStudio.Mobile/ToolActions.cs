@@ -158,11 +158,14 @@ public sealed class ToolActions
         await Apply("Added.", (i, o, p) => PdfContentOps.AddHeaderFooter(i, o, NullIfEmpty(header), NullIfEmpty(footer), numbers, p));
     }
 
-    public async Task AddText()
+    public async Task AddText(int n = 0)
     {
-        var page = await Ask.TextAsync(_owner, "Add text", "On which page?", "Next");
-        if (!int.TryParse(page, out var n) || n < 1 || n > _pages) return;
-        var text = await Ask.TextAsync(_owner, "Add text", "The text to add.", "Next");
+        if (n == 0)
+        {
+            var page = await Ask.TextAsync(_owner, "Add text", "On which page? (Or tap a page first.)", "Next");
+            if (!int.TryParse(page, out n) || n < 1 || n > _pages) return;
+        }
+        var text = await Ask.TextAsync(_owner, $"Add text on page {n}", "The text to add.", "Next");
         if (string.IsNullOrWhiteSpace(text)) return;
         var where = await _owner.DisplayActionSheetAsync("Where on the page?", "Cancel", null, "Top", "Middle", "Bottom");
         if (where is null or "Cancel") return;
@@ -171,11 +174,14 @@ public sealed class ToolActions
         await Apply("Text added.", (i, o, p) => PdfContentOps.AddText(i, o, n, 40, y, text, 12f, p));
     }
 
-    public async Task AddNote()
+    public async Task AddNote(int n = 0)
     {
-        var page = await Ask.TextAsync(_owner, "Add a note", "On which page?", "Next");
-        if (!int.TryParse(page, out var n) || n < 1 || n > _pages) return;
-        var text = await Ask.TextAsync(_owner, "Add a note", "The note text.", "Add");
+        if (n == 0)
+        {
+            var page = await Ask.TextAsync(_owner, "Add a note", "On which page? (Or tap a page first.)", "Next");
+            if (!int.TryParse(page, out n) || n < 1 || n > _pages) return;
+        }
+        var text = await Ask.TextAsync(_owner, $"Note on page {n}", "The note text.", "Add");
         if (string.IsNullOrWhiteSpace(text)) return;
         var (w, h) = PageSize(n);
         var spec = new AnnotationSpec { Kind = AnnotationKind.Note, PageNumber = n, Left = w - 60, Bottom = h - 60, Width = 24, Height = 24, Text = text, Author = "PB&J Studio" };

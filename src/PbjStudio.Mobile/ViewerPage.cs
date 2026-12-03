@@ -15,7 +15,7 @@ public sealed class ViewerPage : ContentPage
     private readonly ToolActions _act;
     private readonly VerticalStackLayout _pages = new() { Spacing = 10, Padding = new Thickness(8) };
     private readonly ScrollView _scroll;
-    private readonly Label _status = new() { TextColor = Colors.White, FontSize = 13, Margin = new Thickness(10, 4), LineBreakMode = LineBreakMode.TailTruncation };
+    private readonly Label _status = new() { TextColor = Colors.White, FontSize = 14, Padding = new Thickness(10, 6), BackgroundColor = Color.FromRgb(0x14, 0x14, 0x14), LineBreakMode = LineBreakMode.TailTruncation };
     private readonly HorizontalStackLayout _bar = new() { Spacing = 6, Padding = new Thickness(6) };
     private ScrollView _railScroll = null!;
     private ScrollView _barScroll = null!;
@@ -43,13 +43,13 @@ public sealed class ViewerPage : ContentPage
         var grid = new Grid
         {
             ColumnDefinitions = [new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto)],
-            RowDefinitions = [new RowDefinition(GridLength.Auto), new RowDefinition(GridLength.Star), new RowDefinition(GridLength.Auto)],
+            RowDefinitions = [new RowDefinition(GridLength.Star), new RowDefinition(GridLength.Auto), new RowDefinition(GridLength.Auto)],
             BackgroundColor = Colors.Black,
         };
         _railScroll = new ScrollView { Content = _rail, WidthRequest = 76, IsVisible = false, BackgroundColor = Color.FromRgb(0x14, 0x14, 0x14) };
         grid.Add(_railScroll, 1, 0); Grid.SetRowSpan(_railScroll, 3);
-        grid.Add(_status, 0, 0);
-        grid.Add(_scroll, 0, 1);
+        grid.Add(_scroll, 0, 0);
+        grid.Add(_status, 0, 1);
         var barScroll = _barScroll = new ScrollView { IsVisible = false, Orientation = ScrollOrientation.Horizontal, Content = _bar, BackgroundColor = Color.FromRgb(0x14, 0x14, 0x14) };
         grid.Add(barScroll, 0, 2);
         Content = grid;
@@ -126,13 +126,13 @@ public sealed class ViewerPage : ContentPage
                 Say("Tap pages to select them, then use the buttons below.");
                 break;
             case "Edit":
-                Bar("Watermark", "Watermark", _act.Watermark); Bar("Header", "Document", _act.HeaderFooter); Bar("Text", "Text", _act.AddText); Bar("Undo", "Undo", Undo);
-                Say("Edit: pick an action below.");
+                Bar("Watermark", "Watermark", _act.Watermark); Bar("Header", "Document", _act.HeaderFooter); Bar("Text", "Text", () => _act.AddText(_selected.FirstOrDefault())); Bar("Undo", "Undo", Undo);
+                Say("Tap a page, then Text to write on it. Watermark and Header apply to all pages.");
                 break;
             case "Comment":
-                Bar("Note", "Comment", _act.AddNote); Bar("List", "Thumbnails", _act.ListComments);
+                Bar("Note", "Comment", () => _act.AddNote(_selected.FirstOrDefault())); Bar("List", "Thumbnails", _act.ListComments);
                 Bar("Flatten", "Flatten", () => _act.Apply("Comments flattened.", (i, o, p) => PdfAnnotationOps.Flatten(i, o, p))); Bar("Undo", "Undo", Undo);
-                Say("Comment: pick an action below.");
+                Say("Tap a page, then Note to add a comment on it.");
                 break;
             case "Forms":
                 Bar("Fill", "Form", _act.FillForms);
@@ -265,9 +265,7 @@ public sealed class ViewerPage : ContentPage
 
     private void TogglePage(int page)
     {
-        if (_tool != "Organize") { ShowTool("Organize"); }
-        _railScroll.IsVisible = false;
-        _barScroll.IsVisible = true;
+        if (_tool == "View") { ShowTool("Organize"); _railScroll.IsVisible = false; _barScroll.IsVisible = true; }
         if (!_selected.Remove(page)) _selected.Add(page);
         UpdateSelectionLook();
     }
@@ -282,7 +280,7 @@ public sealed class ViewerPage : ContentPage
             if (_pageViews[i].Content is VerticalStackLayout v && v.Children[1] is Label l)
                 l.Text = on ? $"✓ Page {i + 1} selected" : $"Page {i + 1}";
         }
-        if (_tool == "Organize") Say(_selected.Count == 0 ? "Tap pages to select them." : $"{_selected.Count} selected: {string.Join(", ", _selected)}");
+        if (_tool != "View") Say(_selected.Count == 0 ? "Tap pages to select them." : $"{_selected.Count} selected: {string.Join(", ", _selected)}");
     }
 
     // ---------- toolbar ----------

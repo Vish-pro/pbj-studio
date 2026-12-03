@@ -13,11 +13,13 @@ public static class Ask
             FontSize = 18, HeightRequest = 52,
         };
         ContentPage? page = null;
+        var closing = false;
         async void Finish(string? value)
         {
-            if (done.Task.IsCompleted) return;
+            if (closing) return;
+            closing = true;
+            await owner.Navigation.PopModalAsync(); // close first, so a next question can open safely
             done.TrySetResult(value);
-            await owner.Navigation.PopModalAsync();
         }
         var ok = new Button { Text = accept, BackgroundColor = Colors.White, TextColor = Colors.Black, CornerRadius = 0 };
         var cancel = new Button { Text = "Cancel", BackgroundColor = Colors.Black, TextColor = Colors.White, BorderColor = Colors.White, BorderWidth = 1, CornerRadius = 0 };
