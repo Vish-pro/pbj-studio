@@ -36,7 +36,7 @@ public sealed class ViewerPage : ContentPage
         {
             if (PdfInfoReader.NeedsPassword(_path))
             {
-                _password = await DisplayPromptAsync("Password", "This PDF is protected. Type its password.", "Open", "Cancel");
+                _password = await Ask.TextAsync(this, "Password", "This PDF is protected. Type its password.", "Open", password: true);
                 if (_password is null) { await Navigation.PopAsync(); return; }
             }
             var info = await Task.Run(() => PdfInfoReader.Read(_path, _password));
@@ -59,7 +59,7 @@ public sealed class ViewerPage : ContentPage
 
     private async Task SearchAsync()
     {
-        var text = await DisplayPromptAsync("Search", "Find text in this PDF", "Find", "Cancel");
+        var text = await Ask.TextAsync(this, "Search", "Find text in this PDF", "Find");
         if (string.IsNullOrWhiteSpace(text)) return;
         try
         {
