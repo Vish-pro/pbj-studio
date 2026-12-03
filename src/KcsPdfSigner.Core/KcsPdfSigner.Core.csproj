@@ -1,7 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net8.0-windows</TargetFramework>
+    <!-- net8.0-windows: the desktop app. net10.0: the Android app (Tesseract natives are Windows-only, so OCR there
+         reports the engine as missing until an Android OCR engine is added). -->
+    <TargetFrameworks>net8.0-windows;net10.0</TargetFrameworks>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
   </PropertyGroup>
@@ -25,7 +27,7 @@
     <PackageReference Include="Tesseract" Version="5.2.0" ExcludeAssets="build" GeneratePathProperty="true" />
   </ItemGroup>
 
-  <ItemGroup>
+  <ItemGroup Condition="'$(TargetFramework)' == 'net8.0-windows'">
     <!-- Tesseract and Leptonica natives go to x64\ next to the exe; the installer ships them there too. -->
     <None Include="$(PkgTesseract)\x64\tesseract50.dll" Link="x64\tesseract50.dll" CopyToOutputDirectory="PreserveNewest" ExcludeFromSingleFile="true" Visible="false" />
     <None Include="$(PkgTesseract)\x64\leptonica-1.82.0.dll" Link="x64\leptonica-1.82.0.dll" CopyToOutputDirectory="PreserveNewest" ExcludeFromSingleFile="true" Visible="false" />

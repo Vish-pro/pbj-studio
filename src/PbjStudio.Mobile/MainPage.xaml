@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             x:Class="PbjStudio.Mobile.MainPage"
+             BackgroundColor="Black" Title="PB&amp;J Studio">
+    <ScrollView>
+        <VerticalStackLayout Padding="24" Spacing="16">
+            <Label Text="PB&amp;J Studio - engine test" TextColor="White" FontSize="22" FontAttributes="Bold" />
+            <Label Text="Tap the button. Each line should say PASS." TextColor="White" FontSize="15" />
+            <Button x:Name="RunButton" Text="Run engine test" Clicked="OnRun"
+                    BackgroundColor="White" TextColor="Black" CornerRadius="0" />
+            <Label x:Name="Output" TextColor="White" FontSize="14" FontFamily="monospace" />
+            <Image x:Name="Preview" HeightRequest="320" BackgroundColor="White" IsVisible="False" />
+        </VerticalStackLayout>
+    </ScrollView>
+</ContentPage>
