@@ -84,7 +84,9 @@ public partial class HomePage : ContentPage
             if (picked is null || picked.Count < 2) { if (picked?.Count == 1) await DisplayAlertAsync("Combine PDFs", "Choose two or more PDFs.", "OK"); return; }
             var inputs = new List<string>();
             foreach (var f in picked) inputs.Add(await Recent.CopyIn(f, remember: false));
-            var output = await Recent.NewFile("Combined.pdf");
+            var name = string.Join("+", picked.Select(f => Path.GetFileNameWithoutExtension(f.FileName)));
+            if (name.Length > 120) name = name[..120];
+            var output = await Recent.NewFile(name + ".pdf");
             await Task.Run(() => KcsPdfSigner.Core.Documents.PdfPageOps.Merge(inputs, output));
             await Navigation.PushAsync(new ViewerPage(output));
         }
