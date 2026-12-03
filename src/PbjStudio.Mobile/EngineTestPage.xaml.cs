@@ -9,9 +9,9 @@ using KcsPdfSigner.Core.Documents;
 namespace PbjStudio.Mobile;
 
 /// <summary>Test APK 1: proves iText, BouncyCastle (AES-256), pdfSweep (redact) and PDFium (render) run on Android.</summary>
-public partial class MainPage : ContentPage
+public partial class EngineTestPage : ContentPage
 {
-    public MainPage() => InitializeComponent();
+    public EngineTestPage() => InitializeComponent();
 
     private async void OnRun(object? sender, EventArgs e)
     {
