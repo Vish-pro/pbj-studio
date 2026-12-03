@@ -42,9 +42,6 @@ public sealed class ViewerPage : ContentPage, IInlineAsk
         Title = Path.GetFileName(path);
         BackgroundColor = Colors.Black;
         _scroll = new ScrollView { Content = _pages };
-        var pinch = new PinchGestureRecognizer();
-        pinch.PinchUpdated += OnPinch;
-        _pages.GestureRecognizers.Add(pinch);
 
         foreach (var name in new[] { "View", "Organize", "Edit", "Comment", "Forms", "Redact", "Protect", "Export", "Sign" })
         {
@@ -327,6 +324,9 @@ public sealed class ViewerPage : ContentPage, IInlineAsk
                 var tap = new TapGestureRecognizer();
                 tap.Tapped += (_, _) => TogglePage(number);
                 border.GestureRecognizers.Add(tap);
+                var pinch = new PinchGestureRecognizer();
+                pinch.PinchUpdated += OnPinch;
+                border.GestureRecognizers.Add(pinch);
                 _pages.Children.Add(border);
                 _pageViews.Add(border);
             }
