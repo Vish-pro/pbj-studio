@@ -64,14 +64,8 @@ public sealed class ViewerPage : ContentPage, IInlineAsk
         grid.Add(barScroll, 0, 3);
         Content = grid;
 
-        ToolbarItems.Add(new ToolbarItem("Tools", null, () =>
-        {
-            _railScroll.IsVisible = !_railScroll.IsVisible;
-            if (_railScroll.IsVisible) _barScroll.IsVisible = false;
-        }));
-        ToolbarItems.Add(new ToolbarItem("Search", null, async () => await SearchAsync()) { Order = ToolbarItemOrder.Secondary });
-        ToolbarItems.Add(new ToolbarItem("Share", null, async () => await ShareAsync()) { Order = ToolbarItemOrder.Secondary });
-        ToolbarItems.Add(new ToolbarItem("Info", null, async () => await InfoAsync()) { Order = ToolbarItemOrder.Secondary });
+        Shell.SetTitleView(this, BuildTitleBar());
+        _scroll.Scrolled += (_, _) => UpdatePageBox();
         ShowTool("View");
     }
 
@@ -283,19 +277,88 @@ public sealed class ViewerPage : ContentPage, IInlineAsk
 
     protected override void OnDisappearing() { base.OnDisappearing(); MainActivity.PinchHook = null; }
 
+    private double _live = 1, _fx, _fy;
+
     private sealed class PinchListener(ViewerPage page) : Android.Views.ScaleGestureDetector.SimpleOnScaleGestureListener
     {
-        public override bool OnScaleBegin(Android.Views.ScaleGestureDetector? d) => !page._selectMode;
-        public override bool OnScale(Android.Views.ScaleGestureDetector? d)
+        public override bool OnScaleBegin(Android.Views.ScaleGestureDetector? d)
         {
             if (d is null || page._selectMode) return false;
-            page._zoom = Math.Clamp(page._zoom * d.ScaleFactor, 1, 4);
-            page.ApplyZoom();
+            var density = page.Handler?.MauiContext?.Context?.Resources?.DisplayMetrics?.Density ?? 1f;
+            var loc = new int[2];
+            (page._scroll.Handler?.PlatformView as Android.Views.View)?.GetLocationOnScreen(loc);
+            page._fx = (d.FocusX - loc[0]) / density;
+            page._fy = (d.FocusY - loc[1]) / density;
+            page._live = 1;
+            var w = Math.Max(1, page._pages.Width); var h = Math.Max(1, page._pages.Height);
+            page._pages.AnchorX = Math.Clamp((page._scroll.ScrollX + page._fx) / w, 0, 1);
+            page._pages.AnchorY = Math.Clamp((page._scroll.ScrollY + page._fy) / h, 0, 1);
             return true;
         }
-        public override void OnScaleEnd(Android.Views.ScaleGestureDetector? d) => page.OnPinch(null, new PinchGestureUpdatedEventArgs(GestureStatus.Completed));
+        public override bool OnScale(Android.Views.ScaleGestureDetector? d)
+        {
+            if (d is null) return false;
+            page._live = Math.Clamp(page._live * d.ScaleFactor, 1 / page._zoom, 4 / page._zoom);
+            page._pages.Scale = page._live; // cheap visual zoom while fingers move
+            return true;
+        }
+        public override async void OnScaleEnd(Android.Views.ScaleGestureDetector? d)
+        {
+            var old = page._zoom;
+            page._zoom = Math.Clamp(old * page._live, 1, 4);
+            var k = page._zoom / old;
+            var tx = (page._scroll.ScrollX + page._fx) * k - page._fx;
+            var ty = (page._scroll.ScrollY + page._fy) * k - page._fy;
+            page._pages.Scale = 1;
+            page.ApplyZoom();
+            await Task.Delay(30);
+            await page._scroll.ScrollToAsync(Math.Max(0, tx), Math.Max(0, ty), false);
+            page.OnPinch(null, new PinchGestureUpdatedEventArgs(GestureStatus.Completed));
+        }
     }
 #endif
+
+    private readonly Label _pageBox = new() { Text = "1/1", TextColor = Colors.White, FontSize = 14, VerticalOptions = LayoutOptions.Center };
+
+    private View BuildTitleBar()
+    {
+        var title = new Label { Text = Title, TextColor = Colors.White, FontSize = 16, LineBreakMode = LineBreakMode.TailTruncation, VerticalOptions = LayoutOptions.Center };
+        var box = new Border { Content = _pageBox, Stroke = Colors.White, StrokeThickness = 1, Padding = new Thickness(8, 3), VerticalOptions = LayoutOptions.Center, StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 4 } };
+        var boxTap = new TapGestureRecognizer();
+        boxTap.Tapped += async (_, _) => await GoToPageAsync();
+        box.GestureRecognizers.Add(boxTap);
+        var search = new ContentView { Content = Icons.Make("Search", Colors.White, 22), Padding = new Thickness(10, 0), VerticalOptions = LayoutOptions.Center };
+        var searchTap = new TapGestureRecognizer();
+        searchTap.Tapped += async (_, _) => await SearchAsync();
+        search.GestureRecognizers.Add(searchTap);
+        var dots = new Label { Text = "⋮", TextColor = Colors.White, FontSize = 26, Padding = new Thickness(12, 0, 8, 0), VerticalOptions = LayoutOptions.Center };
+        var dotsTap = new TapGestureRecognizer();
+        dotsTap.Tapped += (_, _) =>
+        {
+            _railScroll.IsVisible = !_railScroll.IsVisible;
+            if (_railScroll.IsVisible) _barScroll.IsVisible = false;
+        };
+        dots.GestureRecognizers.Add(dotsTap);
+        var g = new Grid { ColumnDefinitions = [new(GridLength.Star), new(GridLength.Auto), new(GridLength.Auto), new(GridLength.Auto)], ColumnSpacing = 4 };
+        g.Add(title, 0); g.Add(box, 1); g.Add(search, 2); g.Add(dots, 3);
+        return g;
+    }
+
+    private void UpdatePageBox()
+    {
+        if (_pageViews.Count == 0) { _pageBox.Text = $"1/{Math.Max(1, _pageCount)}"; return; }
+        var mid = _scroll.ScrollY + _scroll.Height / 3;
+        var current = 1;
+        for (var i = 0; i < _pageViews.Count; i++) if (_pageViews[i].Y <= mid) current = i + 1;
+        _pageBox.Text = $"{current}/{_pageCount}";
+    }
+
+    private async Task GoToPageAsync()
+    {
+        var text = await Ask.TextAsync(this, "Go to page", $"Page number (1 to {_pageCount})", "Go");
+        if (int.TryParse(text, out var n) && n >= 1 && n <= _pageViews.Count)
+            await _scroll.ScrollToAsync(_pageViews[n - 1], ScrollToPosition.Start, true);
+    }
 
     private void ApplyZoom()
     {
@@ -349,7 +412,7 @@ public sealed class ViewerPage : ContentPage, IInlineAsk
                 _images.Add(image);
                 _overlays.Add(overlay);
                 var label = new Label { Text = $"Page {number}", TextColor = Colors.White, FontSize = 12, HorizontalOptions = LayoutOptions.Center };
-                var border = new Border { Content = new VerticalStackLayout { Spacing = 2, Children = { holder, label } }, Stroke = Dim, StrokeThickness = 1, Padding = 3, BackgroundColor = Colors.Black };
+                var border = new Border { Content = new VerticalStackLayout { Spacing = 2, Children = { holder, label } }, Stroke = Colors.Transparent, StrokeThickness = 0, Padding = 3, BackgroundColor = Colors.Black };
                 var tap = new TapGestureRecognizer();
                 tap.Tapped += (_, _) => TogglePage(number);
                 border.GestureRecognizers.Add(tap);
@@ -358,6 +421,7 @@ public sealed class ViewerPage : ContentPage, IInlineAsk
                 _pageViews.Add(border);
             }
             UpdateSelectionLook();
+            UpdatePageBox();
             Say(_tool == "Organize" ? "Tap pages to select them." : "Ready.");
             await Task.Delay(50);
             await _scroll.ScrollToAsync(_scroll.ScrollX, keepY, false);
@@ -381,8 +445,8 @@ public sealed class ViewerPage : ContentPage, IInlineAsk
         for (var i = 0; i < _pageViews.Count; i++)
         {
             var on = _selected.Contains(i + 1);
-            _pageViews[i].Stroke = on ? Colors.White : Dim;
-            _pageViews[i].StrokeThickness = on ? 5 : 1;
+            _pageViews[i].Stroke = on ? Colors.White : Colors.Transparent;
+            _pageViews[i].StrokeThickness = on ? 5 : 0;
             if (_pageViews[i].Content is VerticalStackLayout v && v.Children[1] is Label l)
                 l.Text = on ? $"✓ Page {i + 1} selected" : $"Page {i + 1}";
         }
