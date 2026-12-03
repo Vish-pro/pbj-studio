@@ -148,14 +148,39 @@ public sealed class ToolActions
         await Apply("Watermark added.", (i, o, p) => PdfContentOps.AddWatermark(i, o, text, password: p));
     }
 
-    public async Task HeaderFooter()
+    public async Task Header()
     {
-        var header = await Ask.TextAsync(_owner, "Header", "Text at the top of every page (leave empty for none).", "Next");
-        if (header is null) return;
-        var footer = await Ask.TextAsync(_owner, "Footer", "Text at the bottom of every page (leave empty for none).", "Next");
-        if (footer is null) return;
-        var numbers = await _owner.DisplayAlertAsync("Page numbers", "Add page numbers too?", "Yes", "No");
-        await Apply("Added.", (i, o, p) => PdfContentOps.AddHeaderFooter(i, o, NullIfEmpty(header), NullIfEmpty(footer), numbers, p));
+        var text = await Ask.TextAsync(_owner, "Header", "Text at the top of every page.", "Add");
+        if (string.IsNullOrWhiteSpace(text)) return;
+        await Apply("Header added.", (i, o, p) => PdfContentOps.AddHeaderFooter(i, o, text, null, false, p));
+    }
+
+    public async Task Footer()
+    {
+        var text = await Ask.TextAsync(_owner, "Footer", "Text at the bottom of every page.", "Add");
+        if (string.IsNullOrWhiteSpace(text)) return;
+        await Apply("Footer added.", (i, o, p) => PdfContentOps.AddHeaderFooter(i, o, null, text, false, p));
+    }
+
+    public async Task PageNumbers()
+    {
+        if (!await _owner.DisplayAlertAsync("Page numbers", "Add page numbers at the bottom of every page?", "Add", "Cancel")) return;
+        await Apply("Page numbers added.", (i, o, p) => PdfContentOps.AddHeaderFooter(i, o, null, null, true, p));
+    }
+
+    /// <summary>Highlight, underline or strike out the selected lines of text (one comment per line).</summary>
+    public Task MarkText(int page, IReadOnlyList<TextRegionBox> lines, AnnotationKind kind, string label)
+    {
+        var specs = lines.Select(l => new AnnotationSpec { Kind = kind, PageNumber = page, Left = l.Left, Bottom = l.Bottom, Width = l.Width, Height = l.Height, Author = "PB&J Studio" }).ToList();
+        return Apply(label, (i, o, p) => PdfAnnotationOps.Add(i, o, specs, p));
+    }
+
+    public async Task NoteAt(int page, float left, float bottom, float width, float height, AnnotationKind kind = AnnotationKind.Note)
+    {
+        var text = await Ask.TextAsync(_owner, kind == AnnotationKind.Note ? $"Note on page {page}" : $"Box on page {page}", "Comment text (can be empty for a box).", "Add");
+        if (text is null || (kind == AnnotationKind.Note && text.Length == 0)) return;
+        var spec = new AnnotationSpec { Kind = kind, PageNumber = page, Left = left, Bottom = bottom, Width = Math.Max(width, 20), Height = Math.Max(height, 20), Text = text, Author = "PB&J Studio" };
+        await Apply(kind == AnnotationKind.Note ? "Note added." : "Box added.", (i, o, p) => PdfAnnotationOps.Add(i, o, [spec], p));
     }
 
     public async Task AddText(int n = 0)

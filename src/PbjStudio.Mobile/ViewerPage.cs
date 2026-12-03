@@ -7,7 +7,7 @@ namespace PbjStudio.Mobile;
 /// The open PDF: tools panel on the left, pages in the middle, the chosen tool's buttons along the bottom.
 /// Tap pages to select them; every change is redrawn at once (Undo / Redo on the bottom bar).
 /// </summary>
-public sealed class ViewerPage : ContentPage
+public sealed class ViewerPage : ContentPage, IInlineAsk
 {
     private static readonly Color Dim = Color.FromRgba(255, 255, 255, 60);
 
@@ -23,6 +23,15 @@ public sealed class ViewerPage : ContentPage
     private readonly List<Border> _pageViews = [];
     private readonly SortedSet<int> _selected = [];
     private string _tool = "View";
+    private readonly List<PdfPageInfo> _pageInfo = [];
+    private readonly List<Image> _images = [];
+    private readonly List<AbsoluteLayout> _overlays = [];
+    private bool _selectMode;
+    private (int Page, double X, double Y)? _dragStart;
+    private BoxView? _dragBox;
+    private (int Page, float Left, float Bottom, float Width, float Height, TextSelection? Text)? _sel;
+    // inline question box
+    private readonly Border _askBox = new() { IsVisible = false, BackgroundColor = Color.FromRgb(0x22, 0x22, 0x22), Stroke = Colors.White, StrokeThickness = 1, Padding = 10 };
     private int _pageCount;
     private bool _loaded, _busy;
 
@@ -43,15 +52,16 @@ public sealed class ViewerPage : ContentPage
         var grid = new Grid
         {
             ColumnDefinitions = [new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto)],
-            RowDefinitions = [new RowDefinition(GridLength.Star), new RowDefinition(GridLength.Auto), new RowDefinition(GridLength.Auto)],
+            RowDefinitions = [new RowDefinition(GridLength.Star), new RowDefinition(GridLength.Auto), new RowDefinition(GridLength.Auto), new RowDefinition(GridLength.Auto)],
             BackgroundColor = Colors.Black,
         };
         _railScroll = new ScrollView { Content = _rail, WidthRequest = 76, IsVisible = false, BackgroundColor = Color.FromRgb(0x14, 0x14, 0x14) };
-        grid.Add(_railScroll, 1, 0); Grid.SetRowSpan(_railScroll, 3);
+        grid.Add(_railScroll, 1, 0); Grid.SetRowSpan(_railScroll, 4);
         grid.Add(_scroll, 0, 0);
-        grid.Add(_status, 0, 1);
+        grid.Add(_askBox, 0, 1);
+        grid.Add(_status, 0, 2);
         var barScroll = _barScroll = new ScrollView { IsVisible = false, Orientation = ScrollOrientation.Horizontal, Content = _bar, BackgroundColor = Color.FromRgb(0x14, 0x14, 0x14) };
-        grid.Add(barScroll, 0, 2);
+        grid.Add(barScroll, 0, 3);
         Content = grid;
 
         ToolbarItems.Add(new ToolbarItem("Tools", null, () =>
@@ -101,6 +111,8 @@ public sealed class ViewerPage : ContentPage
             ((Label)stack.Children[1]).TextColor = on ? Colors.Black : Colors.White;
         }
         if (tool != "Organize") _selected.Clear();
+        SetSelectMode(false);
+        ClearTextSelection();
         UpdateSelectionLook();
         _bar.Children.Clear();
         switch (tool)
@@ -126,13 +138,20 @@ public sealed class ViewerPage : ContentPage
                 Say("Tap pages to select them, then use the buttons below.");
                 break;
             case "Edit":
-                Bar("Watermark", "Watermark", _act.Watermark); Bar("Header", "Document", _act.HeaderFooter); Bar("Text", "Text", () => _act.AddText(_selected.FirstOrDefault())); Bar("Undo", "Undo", Undo);
+                Bar("Watermark", "Watermark", _act.Watermark); Bar("Header", "Header", _act.Header); Bar("Footer", "Footer", _act.Footer); Bar("Page no.", "PageNo", _act.PageNumbers); Bar("Text", "Text", () => _act.AddText(_selected.FirstOrDefault())); Bar("Undo", "Undo", Undo);
                 Say("Tap a page, then Text to write on it. Watermark and Header apply to all pages.");
                 break;
             case "Comment":
-                Bar("Note", "Comment", () => _act.AddNote(_selected.FirstOrDefault())); Bar("List", "Thumbnails", _act.ListComments);
-                Bar("Flatten", "Flatten", () => _act.Apply("Comments flattened.", (i, o, p) => PdfAnnotationOps.Flatten(i, o, p))); Bar("Undo", "Undo", Undo);
-                Say("Tap a page, then Note to add a comment on it.");
+                Bar("Select", "Select", () => { SetSelectMode(!_selectMode); return Task.CompletedTask; });
+                Bar("Highlight", "Highlight", () => Mark(KcsPdfSigner.Core.Documents.AnnotationKind.Highlight, "Highlighted."));
+                Bar("Underline", "Underline", () => Mark(KcsPdfSigner.Core.Documents.AnnotationKind.Underline, "Underlined."));
+                Bar("Strike", "Strike", () => Mark(KcsPdfSigner.Core.Documents.AnnotationKind.StrikeOut, "Struck out."));
+                Bar("Note", "Comment", () => NoteOrBox(KcsPdfSigner.Core.Documents.AnnotationKind.Note));
+                Bar("Box", "Box", () => NoteOrBox(KcsPdfSigner.Core.Documents.AnnotationKind.Rectangle));
+                Bar("List", "Thumbnails", _act.ListComments);
+                Bar("Flatten", "Flatten", () => _act.Apply("Comments flattened.", (i, o, p) => PdfAnnotationOps.Flatten(i, o, p)));
+                Bar("Undo", "Undo", Undo);
+                SetSelectMode(true);
                 break;
             case "Forms":
                 Bar("Fill", "Form", _act.FillForms);
@@ -140,8 +159,10 @@ public sealed class ViewerPage : ContentPage
                 Say("Forms: pick an action below.");
                 break;
             case "Redact":
-                Bar("Redact", "Redact", _act.RedactWords); Bar("Undo", "Undo", Undo);
-                Say("Redact removes text for good, not just covers it.");
+                Bar("Select", "Select", () => { SetSelectMode(!_selectMode); return Task.CompletedTask; });
+                Bar("Redact area", "Redact", RedactSelection);
+                Bar("Redact words", "Search", _act.RedactWords); Bar("Undo", "Undo", Undo);
+                SetSelectMode(true);
                 break;
             case "Protect":
                 Bar("Lock", "Lock", _act.AddPassword); Bar("Unlock", "Shield", _act.RemovePassword); Bar("Hidden", "Info", _act.HiddenInfo); Bar("Undo", "Undo", Undo);
@@ -239,13 +260,33 @@ public sealed class ViewerPage : ContentPage
             }
             _pages.Children.Clear();
             _pageViews.Clear();
+            _images.Clear();
+            _overlays.Clear();
+            _sel = null;
+            _pageInfo.Clear();
+            await Task.Run(() =>
+            {
+                var props = new iText.Kernel.Pdf.ReaderProperties();
+                if (_doc.Password is not null) props.SetPassword(System.Text.Encoding.UTF8.GetBytes(_doc.Password));
+                using var pdf = new iText.Kernel.Pdf.PdfDocument(new iText.Kernel.Pdf.PdfReader(_doc.Path, props));
+                for (var n = 1; n <= pdf.GetNumberOfPages(); n++) _pageInfo.Add(PageGeometry.Describe(pdf.GetPage(n), n));
+            });
             for (var i = 0; i < images.Count; i++)
             {
                 var png = images[i];
                 var number = i + 1;
                 var image = new Image { Source = ImageSource.FromStream(() => new MemoryStream(png)), Aspect = Aspect.AspectFit, BackgroundColor = Colors.White };
+                var overlay = new AbsoluteLayout { InputTransparent = true };
+                var holder = new Grid { Children = { image, overlay } };
+                var pointer = new PointerGestureRecognizer();
+                pointer.PointerPressed += (_, e) => DragStart(number, e.GetPosition(image));
+                pointer.PointerMoved += (_, e) => DragMove(number, e.GetPosition(image));
+                pointer.PointerReleased += async (_, e) => await DragEnd(number, e.GetPosition(image));
+                holder.GestureRecognizers.Add(pointer);
+                _images.Add(image);
+                _overlays.Add(overlay);
                 var label = new Label { Text = $"Page {number}", TextColor = Colors.White, FontSize = 12, HorizontalOptions = LayoutOptions.Center };
-                var border = new Border { Content = new VerticalStackLayout { Spacing = 2, Children = { image, label } }, Stroke = Dim, StrokeThickness = 1, Padding = 3, BackgroundColor = Colors.Black };
+                var border = new Border { Content = new VerticalStackLayout { Spacing = 2, Children = { holder, label } }, Stroke = Dim, StrokeThickness = 1, Padding = 3, BackgroundColor = Colors.Black };
                 var tap = new TapGestureRecognizer();
                 tap.Tapped += (_, _) => TogglePage(number);
                 border.GestureRecognizers.Add(tap);
@@ -265,6 +306,7 @@ public sealed class ViewerPage : ContentPage
 
     private void TogglePage(int page)
     {
+        if (_selectMode) return;
         if (_tool == "View") { ShowTool("Organize"); _railScroll.IsVisible = false; _barScroll.IsVisible = true; }
         if (!_selected.Remove(page)) _selected.Add(page);
         UpdateSelectionLook();
@@ -281,6 +323,130 @@ public sealed class ViewerPage : ContentPage
                 l.Text = on ? $"✓ Page {i + 1} selected" : $"Page {i + 1}";
         }
         if (_tool != "View") Say(_selected.Count == 0 ? "Tap pages to select them." : $"{_selected.Count} selected: {string.Join(", ", _selected)}");
+    }
+
+    // ---------- drag to select text (Comment, Redact) ----------
+
+    private void SetSelectMode(bool on)
+    {
+        _selectMode = on;
+        _scroll.Orientation = on ? ScrollOrientation.Neither : ScrollOrientation.Vertical;
+        if (_tool is "Comment" or "Redact")
+            Say(on ? "Drag over text to select it (scrolling is paused; tap Select to scroll)." : "Scrolling. Tap Select to select text.");
+    }
+
+    private void ClearTextSelection()
+    {
+        _sel = null;
+        foreach (var o in _overlays) o.Children.Clear();
+    }
+
+    private void DragStart(int page, Point? at)
+    {
+        if (!_selectMode || at is null) return;
+        ClearTextSelection();
+        _dragStart = (page, at.Value.X, at.Value.Y);
+        _dragBox = new BoxView { Color = Color.FromRgba(255, 255, 255, 0), Opacity = 1 };
+        _dragBox.Background = new SolidColorBrush(Color.FromRgba(0, 0, 0, 40));
+        _overlays[page - 1].Children.Add(_dragBox);
+    }
+
+    private void DragMove(int page, Point? at)
+    {
+        if (_dragStart is not { } s || s.Page != page || at is null || _dragBox is null) return;
+        var x = Math.Min(s.X, at.Value.X); var y = Math.Min(s.Y, at.Value.Y);
+        AbsoluteLayout.SetLayoutBounds(_dragBox, new Rect(x, y, Math.Abs(at.Value.X - s.X), Math.Abs(at.Value.Y - s.Y)));
+    }
+
+    private async Task DragEnd(int page, Point? at)
+    {
+        if (_dragStart is not { } s || s.Page != page || at is null) { _dragStart = null; return; }
+        _dragStart = null;
+        var image = _images[page - 1];
+        var info = _pageInfo[page - 1];
+        var (x0, y0) = PreviewGeometry.FromPreview(s.X, s.Y, info, image.Width, image.Height);
+        var (x1, y1) = PreviewGeometry.FromPreview(at.Value.X, at.Value.Y, info, image.Width, image.Height);
+        float left = Math.Min(x0, x1), bottom = Math.Min(y0, y1), width = Math.Abs(x1 - x0), height = Math.Abs(y1 - y0);
+        if (width < 3 && height < 3) { width = 24; height = 24; } // a tap: a small spot for a note
+        TextSelection? text = null;
+        try { text = await Task.Run(() => PdfTextRegions.SelectText(_doc.Path, page, left, bottom, width, height, _doc.Password)); }
+        catch { /* no text */ }
+        _sel = (page, left, bottom, width, height, text);
+        _overlays[page - 1].Children.Clear();
+        var boxes = text is { Text.Length: > 0 } ? text.LineBoxes.Select(b => (b.Left, b.Bottom, b.Width, b.Height)).ToList() : [(left, bottom, width, height)];
+        foreach (var b in boxes)
+        {
+            var r = PreviewGeometry.ToPreview(new SignaturePlacement { PageNumber = page, Left = b.Left, Bottom = b.Bottom, Width = b.Width, Height = b.Height, PageWidth = info.Width, PageHeight = info.Height, Source = default }, info, image.Width, image.Height);
+            var mark = new BoxView { Color = Color.FromRgba(0, 0, 0, 60) };
+            _overlays[page - 1].Children.Add(mark);
+            AbsoluteLayout.SetLayoutBounds(mark, new Rect(r.Left, r.Top, r.Width, r.Height));
+        }
+        Say(text is { Text.Length: > 0 } ? $"Selected: \"{Short(text.Text)}\". Pick Highlight, Underline, Strike or Note." : "Area selected (no text there). Note or Box can go here.");
+    }
+
+    private static string Short(string t) { t = t.Replace('\n', ' ').Trim(); return t.Length > 40 ? t[..40] + "..." : t; }
+
+    private async Task Mark(KcsPdfSigner.Core.Documents.AnnotationKind kind, string done)
+    {
+        if (_sel is not { Text: { Text.Length: > 0 } text } sel) { Say("First drag over some text."); return; }
+        await _act.MarkText(sel.Page, text.LineBoxes, kind, done);
+    }
+
+    private async Task NoteOrBox(KcsPdfSigner.Core.Documents.AnnotationKind kind)
+    {
+        if (_sel is not { } sel) { Say("First tap or drag where the comment goes."); return; }
+        if (kind == KcsPdfSigner.Core.Documents.AnnotationKind.Note)
+            await _act.NoteAt(sel.Page, sel.Left, sel.Bottom + sel.Height - 24, 24, 24);
+        else await _act.NoteAt(sel.Page, sel.Left, sel.Bottom, sel.Width, sel.Height, kind);
+    }
+
+    private async Task RedactSelection()
+    {
+        if (_sel is not { } sel) { Say("First drag over what to remove."); return; }
+        if (!await DisplayAlertAsync("Redact", "Remove everything in the selected area for good?", "Remove", "Cancel")) return;
+        var areas = sel.Text is { Text.Length: > 0 } t
+            ? t.LineBoxes.Select(b => new RedactArea(sel.Page, b.Left - 1, b.Bottom - 1, b.Width + 2, b.Height + 2)).ToList()
+            : [new RedactArea(sel.Page, sel.Left, sel.Bottom, sel.Width, sel.Height)];
+        await _act.Apply("Redacted.", (i, o, p) => PdfContentOps.Redact(i, o, areas, p));
+    }
+
+    // ---------- inline question box ----------
+
+    public Task<string?> AskInlineAsync(string title, string message, string accept, bool password)
+    {
+        var done = new TaskCompletionSource<string?>();
+        var entry = new Entry
+        {
+            IsPassword = password, TextColor = Colors.White, BackgroundColor = Colors.Black, FontSize = 17,
+            Placeholder = password ? "Password" : "Type here", PlaceholderColor = Color.FromRgba(255, 255, 255, 120),
+        };
+        void Finish(string? value)
+        {
+            if (done.Task.IsCompleted) return;
+            _askBox.IsVisible = false;
+            entry.Unfocus();
+            done.TrySetResult(value);
+        }
+        var ok = new Button { Text = accept, BackgroundColor = Colors.White, TextColor = Colors.Black, CornerRadius = 0, HeightRequest = 44 };
+        var cancel = new Button { Text = "Cancel", BackgroundColor = Colors.Black, TextColor = Colors.White, BorderColor = Colors.White, BorderWidth = 1, CornerRadius = 0, HeightRequest = 44 };
+        ok.Clicked += (_, _) => Finish(entry.Text ?? "");
+        cancel.Clicked += (_, _) => Finish(null);
+        entry.Completed += (_, _) => Finish(entry.Text ?? "");
+        var buttons = new Grid { ColumnDefinitions = [new ColumnDefinition(), new ColumnDefinition()], ColumnSpacing = 8 };
+        buttons.Add(cancel, 0, 0); buttons.Add(ok, 1, 0);
+        _askBox.Content = new VerticalStackLayout
+        {
+            Spacing = 6,
+            Children =
+            {
+                new Label { Text = title, TextColor = Colors.White, FontSize = 16, FontAttributes = FontAttributes.Bold },
+                new Label { Text = message, TextColor = Colors.White, FontSize = 13 },
+                entry, buttons,
+            },
+        };
+        _askBox.IsVisible = true;
+        Dispatcher.Dispatch(() => entry.Focus());
+        return done.Task;
     }
 
     // ---------- toolbar ----------
