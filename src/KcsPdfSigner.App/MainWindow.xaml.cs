@@ -1028,7 +1028,9 @@ public partial class MainWindow : Window, IStudioHost
         MessageDialog.Show(this,
             $"{App.ProductName} {version}\n\n" +
             "View, organise and sign PDF documents. Multi-Sign (DSC) signs one document at many places " +
-            "with a USB DSC token in a single run.\n\nBuilt by vistaar.space",
+            "with a USB DSC token in a single run.\n\nBuilt by vistaar.space\n\n" +
+            "Free software under the GNU Affero General Public License v3 (AGPL-3.0), with no warranty. " +
+            "Source code: https://github.com/Vish-pro/pbj-studio",
             "About", MessageBoxButton.OK, MessageBoxImage.Information);
     }
 }

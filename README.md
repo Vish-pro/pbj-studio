@@ -22,7 +22,7 @@ Black-and-white interface. All code and icons are original.
 | **Save a copy without password** | Remove a password from a PDF you own (you type REMOVE PASSWORD to confirm). |
 | **Safe print and edit of signed files** | Warns before a change that would break signatures; refuses to print what the owner forbids. |
 
-Everything runs offline on your PC, and the program is free and open source (MIT).
+Everything runs offline on your PC, and the program is free and open source (AGPL-3.0).
 
 ---
 
@@ -396,4 +396,4 @@ Tesseract for .NET wrapper by Charles Weld (Apache License 2.0); see `docs/licen
 installer also places in the program's `licenses` folder.
 
 
-Built by truevith.space and vistaar.space. Source code is released under the [MIT licence](LICENSE); the installer carries its own freeware licence.
+Built by truevith.space and vistaar.space. PB&J Studio is free software under the [GNU Affero General Public License v3](LICENSE) (AGPL-3.0), the same licence as the iText PDF library it is built on.
