@@ -42,6 +42,9 @@ public sealed class ViewerPage : ContentPage, IInlineAsk
         Title = Path.GetFileName(path);
         BackgroundColor = Colors.Black;
         _scroll = new ScrollView { Content = _pages };
+        var pinch = new PinchGestureRecognizer();
+        pinch.PinchUpdated += OnPinch;
+        _pages.GestureRecognizers.Add(pinch);
 
         foreach (var name in new[] { "View", "Organize", "Edit", "Comment", "Forms", "Redact", "Protect", "Export", "Sign" })
         {
@@ -242,6 +245,40 @@ public sealed class ViewerPage : ContentPage, IInlineAsk
         await RenderAsync();
     }
 
+    // ---------- pinch to zoom ----------
+    private double _zoom = 1, _pinchStart = 1;
+    private int _dpi = 96;
+
+    private async void OnPinch(object? sender, PinchGestureUpdatedEventArgs e)
+    {
+        if (_selectMode) return;
+        switch (e.Status)
+        {
+            case GestureStatus.Started:
+                _pinchStart = _zoom;
+                break;
+            case GestureStatus.Running:
+                _zoom = Math.Clamp(_zoom * e.Scale, 1, 4);
+                ApplyZoom();
+                break;
+            case GestureStatus.Completed:
+                ApplyZoom();
+                ClearTextSelection();
+                var want = _zoom > 2.2 ? 240 : _zoom > 1.3 ? 160 : 96;
+                if (want != _dpi) { _dpi = want; await RenderAsync(); }
+                Say(_zoom > 1.01 ? $"Zoom {_zoom * 100:0}% (pinch in to go back)" : "Ready.");
+                break;
+        }
+    }
+
+    private void ApplyZoom()
+    {
+        var w = _scroll.Width;
+        if (w <= 0) return;
+        _pages.WidthRequest = _zoom > 1.01 ? w * _zoom : -1;
+        if (!_selectMode) _scroll.Orientation = _zoom > 1.01 ? ScrollOrientation.Both : ScrollOrientation.Vertical;
+    }
+
     private async Task RenderAsync()
     {
         var keepY = _scroll.ScrollY;
@@ -255,7 +292,7 @@ public sealed class ViewerPage : ContentPage, IInlineAsk
             for (var page = 1; page <= _pageCount; page++)
             {
                 var n = page;
-                images.Add(await Task.Run(() => PdfPageRasterizer.RenderPng(bytes, n, 96, _doc.Password)));
+                images.Add(await Task.Run(() => PdfPageRasterizer.RenderPng(bytes, n, _dpi, _doc.Password)));
                 if (_pageViews.Count == 0) _status.Text = $"Loading page {n} of {_pageCount}";
             }
             _pages.Children.Clear();
@@ -296,7 +333,7 @@ public sealed class ViewerPage : ContentPage, IInlineAsk
             UpdateSelectionLook();
             Say(_tool == "Organize" ? "Tap pages to select them." : "Ready.");
             await Task.Delay(50);
-            await _scroll.ScrollToAsync(0, keepY, false);
+            await _scroll.ScrollToAsync(_scroll.ScrollX, keepY, false);
         }
         catch (Exception ex)
         {
@@ -330,7 +367,7 @@ public sealed class ViewerPage : ContentPage, IInlineAsk
     private void SetSelectMode(bool on)
     {
         _selectMode = on;
-        _scroll.Orientation = on ? ScrollOrientation.Neither : ScrollOrientation.Vertical;
+        _scroll.Orientation = on ? ScrollOrientation.Neither : (_zoom > 1.01 ? ScrollOrientation.Both : ScrollOrientation.Vertical);
         if (_tool is "Comment" or "Redact")
             Say(on ? "Drag over text to select it (scrolling is paused; tap Select to scroll)." : "Scrolling. Tap Select to select text.");
     }
