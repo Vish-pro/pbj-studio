@@ -17,6 +17,8 @@ public sealed class ViewerPage : ContentPage
     private readonly ScrollView _scroll;
     private readonly Label _status = new() { TextColor = Colors.White, FontSize = 13, Margin = new Thickness(10, 4), LineBreakMode = LineBreakMode.TailTruncation };
     private readonly HorizontalStackLayout _bar = new() { Spacing = 6, Padding = new Thickness(6) };
+    private ScrollView _railScroll = null!;
+    private ScrollView _barScroll = null!;
     private readonly VerticalStackLayout _rail = new() { Spacing = 4, Padding = new Thickness(4) };
     private readonly List<Border> _pageViews = [];
     private readonly SortedSet<int> _selected = [];
@@ -40,20 +42,25 @@ public sealed class ViewerPage : ContentPage
 
         var grid = new Grid
         {
-            ColumnDefinitions = [new ColumnDefinition(new GridLength(72)), new ColumnDefinition(GridLength.Star)],
+            ColumnDefinitions = [new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto)],
             RowDefinitions = [new RowDefinition(GridLength.Auto), new RowDefinition(GridLength.Star), new RowDefinition(GridLength.Auto)],
             BackgroundColor = Colors.Black,
         };
-        var railScroll = new ScrollView { Content = _rail };
-        grid.Add(railScroll, 0, 0); Grid.SetRowSpan(railScroll, 3);
-        grid.Add(_status, 1, 0);
-        grid.Add(_scroll, 1, 1);
-        var barScroll = new ScrollView { Orientation = ScrollOrientation.Horizontal, Content = _bar, BackgroundColor = Color.FromRgb(0x14, 0x14, 0x14) };
-        grid.Add(barScroll, 1, 2);
+        _railScroll = new ScrollView { Content = _rail, WidthRequest = 76, IsVisible = false, BackgroundColor = Color.FromRgb(0x14, 0x14, 0x14) };
+        grid.Add(_railScroll, 1, 0); Grid.SetRowSpan(_railScroll, 3);
+        grid.Add(_status, 0, 0);
+        grid.Add(_scroll, 0, 1);
+        var barScroll = _barScroll = new ScrollView { IsVisible = false, Orientation = ScrollOrientation.Horizontal, Content = _bar, BackgroundColor = Color.FromRgb(0x14, 0x14, 0x14) };
+        grid.Add(barScroll, 0, 2);
         Content = grid;
 
-        ToolbarItems.Add(new ToolbarItem("Search", null, async () => await SearchAsync()));
-        ToolbarItems.Add(new ToolbarItem("Share", null, async () => await ShareAsync()));
+        ToolbarItems.Add(new ToolbarItem("Tools", null, () =>
+        {
+            _railScroll.IsVisible = !_railScroll.IsVisible;
+            if (_railScroll.IsVisible) _barScroll.IsVisible = false;
+        }));
+        ToolbarItems.Add(new ToolbarItem("Search", null, async () => await SearchAsync()) { Order = ToolbarItemOrder.Secondary });
+        ToolbarItems.Add(new ToolbarItem("Share", null, async () => await ShareAsync()) { Order = ToolbarItemOrder.Secondary });
         ToolbarItems.Add(new ToolbarItem("Info", null, async () => await InfoAsync()) { Order = ToolbarItemOrder.Secondary });
         ShowTool("View");
     }
@@ -62,12 +69,7 @@ public sealed class ViewerPage : ContentPage
 
     private View RailButton(string name)
     {
-        var icon = new Microsoft.Maui.Controls.Shapes.Path
-        {
-            Data = (Microsoft.Maui.Controls.Shapes.Geometry)new Microsoft.Maui.Controls.Shapes.PathGeometryConverter().ConvertFromInvariantString(Icons.Tool[name])!,
-            Stroke = Colors.White, StrokeThickness = 1.3, Aspect = Stretch.Uniform, WidthRequest = 26, HeightRequest = 26,
-            HorizontalOptions = LayoutOptions.Center, StrokeLineJoin = Microsoft.Maui.Controls.Shapes.PenLineJoin.Round, StrokeLineCap = Microsoft.Maui.Controls.Shapes.PenLineCap.Round,
-        };
+        var icon = Icons.Make(Icons.ToolIcon[name], Colors.White, 26);
         var label = new Label { Text = name == "Sign" ? "Sign (DSC)" : name, TextColor = Colors.White, FontSize = 11, HorizontalTextAlignment = TextAlignment.Center };
         var box = new Border
         {
@@ -80,6 +82,8 @@ public sealed class ViewerPage : ContentPage
         {
             if (name == "Sign") { await HomePage.ShowDscMessage(this); return; }
             ShowTool(name);
+            _railScroll.IsVisible = false;
+            _barScroll.IsVisible = true;
         };
         box.GestureRecognizers.Add(tap);
         return box;
@@ -102,59 +106,65 @@ public sealed class ViewerPage : ContentPage
         switch (tool)
         {
             case "View":
-                Bar("Undo", Undo); Bar("Redo", Redo); Bar("Search", SearchAsync); Bar("Share", ShareAsync); Bar("Info", InfoAsync);
-                Say("Tap a tool on the left.");
+                Bar("Undo", "Undo", Undo); Bar("Redo", "Redo", Redo); Bar("Search", "Search", SearchAsync); Bar("Share", "Share", ShareAsync); Bar("Info", "Info", InfoAsync);
+                Say("Tap Tools at the top for the tools panel.");
                 break;
             case "Organize":
-                Bar("Select all", () => { for (var p = 1; p <= _pageCount; p++) _selected.Add(p); UpdateSelectionLook(); return Task.CompletedTask; });
-                Bar("Clear", () => { _selected.Clear(); UpdateSelectionLook(); return Task.CompletedTask; });
-                Bar("Right 90°", () => OnSelected(p => _act.RotateSelected(p, 90)));
-                Bar("Left 90°", () => OnSelected(p => _act.RotateSelected(p, 270)));
-                Bar("180°", () => OnSelected(p => _act.RotateSelected(p, 180)));
-                Bar("Move up", () => Move(-1));
-                Bar("Move down", () => Move(+1));
-                Bar("Delete", () => OnSelected(async p => { await _act.DeleteSelected(p); _selected.Clear(); UpdateSelectionLook(); }));
-                Bar("Blank page after", () => OnSelected(p => _act.InsertBlankAfter(p.Max())));
-                Bar("Extract", () => OnSelected(p => _act.ExtractSelected(p)));
-                Bar("Split", _act.Split);
-                Bar("Add PDF", _act.AddPdf);
-                Bar("Undo", Undo);
+                Bar("All", "SelectAll", () => { for (var p = 1; p <= _pageCount; p++) _selected.Add(p); UpdateSelectionLook(); return Task.CompletedTask; });
+                Bar("Clear", "Close", () => { _selected.Clear(); UpdateSelectionLook(); return Task.CompletedTask; });
+                Bar("90°", "RotateCw", () => OnSelected(p => _act.RotateSelected(p, 90)));
+                Bar("90°", "RotateCcw", () => OnSelected(p => _act.RotateSelected(p, 270)));
+                Bar("180°", "Rotate180", () => OnSelected(p => _act.RotateSelected(p, 180)));
+                Bar("Up", "PageUp", () => Move(-1));
+                Bar("Down", "PageDown", () => Move(+1));
+                Bar("Delete", "Trash", () => OnSelected(async p => { await _act.DeleteSelected(p); _selected.Clear(); UpdateSelectionLook(); }));
+                Bar("Blank", "Blank", () => OnSelected(p => _act.InsertBlankAfter(p.Max())));
+                Bar("Extract", "Export", () => OnSelected(p => _act.ExtractSelected(p)));
+                Bar("Split", "Split", _act.Split);
+                Bar("Add PDF", "Combine", _act.AddPdf);
+                Bar("Undo", "Undo", Undo);
                 Say("Tap pages to select them, then use the buttons below.");
                 break;
             case "Edit":
-                Bar("Watermark", _act.Watermark); Bar("Header / footer / page no.", _act.HeaderFooter); Bar("Add text", _act.AddText); Bar("Undo", Undo);
+                Bar("Watermark", "Watermark", _act.Watermark); Bar("Header", "Document", _act.HeaderFooter); Bar("Text", "Text", _act.AddText); Bar("Undo", "Undo", Undo);
                 Say("Edit: pick an action below.");
                 break;
             case "Comment":
-                Bar("Add note", _act.AddNote); Bar("List comments", _act.ListComments);
-                Bar("Flatten", () => _act.Apply("Comments flattened.", (i, o, p) => PdfAnnotationOps.Flatten(i, o, p))); Bar("Undo", Undo);
+                Bar("Note", "Comment", _act.AddNote); Bar("List", "Thumbnails", _act.ListComments);
+                Bar("Flatten", "Flatten", () => _act.Apply("Comments flattened.", (i, o, p) => PdfAnnotationOps.Flatten(i, o, p))); Bar("Undo", "Undo", Undo);
                 Say("Comment: pick an action below.");
                 break;
             case "Forms":
-                Bar("Fill fields", _act.FillForms);
-                Bar("Flatten form", () => _act.Apply("Form flattened.", (i, o, p) => PdfFormOps.Flatten(i, o, p))); Bar("Undo", Undo);
+                Bar("Fill", "Form", _act.FillForms);
+                Bar("Flatten", "Flatten", () => _act.Apply("Form flattened.", (i, o, p) => PdfFormOps.Flatten(i, o, p))); Bar("Undo", "Undo", Undo);
                 Say("Forms: pick an action below.");
                 break;
             case "Redact":
-                Bar("Redact words", _act.RedactWords); Bar("Undo", Undo);
+                Bar("Redact", "Redact", _act.RedactWords); Bar("Undo", "Undo", Undo);
                 Say("Redact removes text for good, not just covers it.");
                 break;
             case "Protect":
-                Bar("Add password", _act.AddPassword); Bar("Remove password", _act.RemovePassword); Bar("Hidden info", _act.HiddenInfo); Bar("Undo", Undo);
+                Bar("Lock", "Lock", _act.AddPassword); Bar("Unlock", "Shield", _act.RemovePassword); Bar("Hidden", "Info", _act.HiddenInfo); Bar("Undo", "Undo", Undo);
                 Say("Protect: pick an action below.");
                 break;
             case "Export":
-                Bar("Pictures (JPG)", _act.ExportImages); Bar("Text (TXT)", _act.ExportText);
-                Bar("Smaller file", () => _act.Apply("Optimised.", (i, o, p) => PdfExportOps.Optimize(i, o, p))); Bar("Share PDF", ShareAsync);
+                Bar("JPG", "Image", _act.ExportImages); Bar("TXT", "Text", _act.ExportText);
+                Bar("Smaller", "Save", () => _act.Apply("Optimised.", (i, o, p) => PdfExportOps.Optimize(i, o, p))); Bar("Share", "Share", ShareAsync);
                 Say("Export: pick an action below.");
                 break;
         }
     }
 
-    private void Bar(string text, Func<Task> action)
+    private void Bar(string text, string icon, Func<Task> action)
     {
-        var b = new Button { Text = text, FontSize = 13, CornerRadius = 0, Padding = new Thickness(12, 6), BackgroundColor = Colors.White, TextColor = Colors.Black };
-        b.Clicked += async (_, _) =>
+        var b = new Border
+        {
+            Content = new VerticalStackLayout { Spacing = 2, Children = { Icons.Make(icon, Colors.White, 24), new Label { Text = text, TextColor = Colors.White, FontSize = 10, HorizontalTextAlignment = TextAlignment.Center } } },
+            Padding = new Thickness(8, 6), MinimumWidthRequest = 52, Stroke = Colors.Transparent, BackgroundColor = Colors.Transparent,
+        };
+        var tap = new TapGestureRecognizer();
+        b.GestureRecognizers.Add(tap);
+        tap.Tapped += async (_, _) =>
         {
             if (_busy) return;
             _busy = true;
@@ -256,6 +266,8 @@ public sealed class ViewerPage : ContentPage
     private void TogglePage(int page)
     {
         if (_tool != "Organize") { ShowTool("Organize"); }
+        _railScroll.IsVisible = false;
+        _barScroll.IsVisible = true;
         if (!_selected.Remove(page)) _selected.Add(page);
         UpdateSelectionLook();
     }
