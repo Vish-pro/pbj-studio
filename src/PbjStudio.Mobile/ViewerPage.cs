@@ -232,6 +232,9 @@ public sealed class ViewerPage : ContentPage, IInlineAsk
     protected override async void OnAppearing()
     {
         base.OnAppearing();
+#if ANDROID
+        MainActivity.PinchHook = FeedPinch;
+#endif
         if (_loaded) return;
         _loaded = true;
         if (PdfInfoReader.NeedsPassword(_doc.Path))
@@ -267,6 +270,32 @@ public sealed class ViewerPage : ContentPage, IInlineAsk
                 break;
         }
     }
+
+#if ANDROID
+    private Android.Views.ScaleGestureDetector? _detector;
+    private bool FeedPinch(Android.Views.MotionEvent ev)
+    {
+        if (_selectMode) return false;
+        _detector ??= new Android.Views.ScaleGestureDetector(Platform.CurrentActivity!, new PinchListener(this));
+        _detector.OnTouchEvent(ev);
+        return ev.PointerCount > 1 || _detector.IsInProgress;
+    }
+
+    protected override void OnDisappearing() { base.OnDisappearing(); MainActivity.PinchHook = null; }
+
+    private sealed class PinchListener(ViewerPage page) : Android.Views.ScaleGestureDetector.SimpleOnScaleGestureListener
+    {
+        public override bool OnScaleBegin(Android.Views.ScaleGestureDetector? d) => !page._selectMode;
+        public override bool OnScale(Android.Views.ScaleGestureDetector? d)
+        {
+            if (d is null || page._selectMode) return false;
+            page._zoom = Math.Clamp(page._zoom * d.ScaleFactor, 1, 4);
+            page.ApplyZoom();
+            return true;
+        }
+        public override void OnScaleEnd(Android.Views.ScaleGestureDetector? d) => page.OnPinch(null, new PinchGestureUpdatedEventArgs(GestureStatus.Completed));
+    }
+#endif
 
     private void ApplyZoom()
     {
@@ -324,9 +353,7 @@ public sealed class ViewerPage : ContentPage, IInlineAsk
                 var tap = new TapGestureRecognizer();
                 tap.Tapped += (_, _) => TogglePage(number);
                 border.GestureRecognizers.Add(tap);
-                var pinch = new PinchGestureRecognizer();
-                pinch.PinchUpdated += OnPinch;
-                border.GestureRecognizers.Add(pinch);
+
                 _pages.Children.Add(border);
                 _pageViews.Add(border);
             }
