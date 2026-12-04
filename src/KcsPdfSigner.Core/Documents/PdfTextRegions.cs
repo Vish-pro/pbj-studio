@@ -12,6 +12,9 @@ public sealed record TextRegionBox(float Left, float Bottom, float Width, float 
 /// <summary>Text inside a dragged rectangle: the text, and one box per line for highlighting.</summary>
 public sealed record TextSelection(string Text, List<TextRegionBox> LineBoxes);
 
+/// <summary>One text line with one box per character (null where a character has no box), in unrotated PDF points.</summary>
+public sealed record PageCharLine(string Text, IReadOnlyList<TextRegionBox?> Boxes);
+
 /// <summary>Finds web addresses in page text and reads the text inside a rectangle.</summary>
 public static class PdfTextRegions
 {
@@ -44,6 +47,18 @@ public static class PdfTextRegions
         }
 
         return hits;
+    }
+
+    /// <summary>All text lines of one page with per-character boxes, so selection can be done in memory.</summary>
+    public static List<PageCharLine> ReadPageChars(string path, int pageNumber, string? password = null)
+    {
+        using var document = PdfIo.OpenRead(path, password);
+        PdfIo.RequirePage(document, pageNumber);
+        return PageTextLayout.ReadLines(document.GetPage(pageNumber))
+            .Select(l => new PageCharLine(l.Text,
+                l.BoxPerChar.Select(b => b is null ? null
+                    : new TextRegionBox(b.GetLeft(), b.GetBottom(), b.GetWidth(), b.GetHeight())).ToList()))
+            .ToList();
     }
 
     /// <summary>

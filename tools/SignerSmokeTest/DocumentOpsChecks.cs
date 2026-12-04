@@ -372,6 +372,9 @@ internal static class DocumentOpsChecks
             Check(chosen.Text.Contains("example.com") && !chosen.Text.Contains("Second"), "selection: wrong text");
             Check(chosen.LineBoxes.Count == 1, "selection: expected one line box");
             Check(PdfTextRegions.SelectText(linkPdf, 1, 0, 0, 5, 5).Text.Length == 0, "selection: empty area returned text");
+            var chars = PdfTextRegions.ReadPageChars(linkPdf, 1);
+            Check(chars.Count >= 2 && chars[0].Text.Contains("example.com") && chars[0].Boxes.Count >= chars[0].Text.Length - 1
+                  && chars[0].Boxes.Any(b => b is { Width: > 0 }), "ReadPageChars: lines or boxes missing");
         });
 
                 Step("[18] PdfPageOps.BuildFromSelection (several sources, order, rotation, password)", () =>

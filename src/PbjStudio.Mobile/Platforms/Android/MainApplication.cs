@@ -11,5 +11,13 @@ public class MainApplication : MauiApplication
 	{
 	}
 
+#if DEBUG
+	public override void OnCreate()
+	{
+		base.OnCreate();
+		DebugReceiver.Register(this);
+	}
+#endif
+
 	protected override MauiApp CreateMauiApp() => MauiProgram.CreateMauiApp();
 }

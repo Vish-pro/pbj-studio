@@ -1,4 +1,6 @@
+using System.Drawing;
 using PDFtoImage;
+using SkiaSharp;
 
 namespace KcsPdfSigner.Core;
 
@@ -18,5 +20,20 @@ public static class PdfPageRasterizer
                 options: new RenderOptions(Dpi: dpi, WithAnnotations: true, WithFormFill: true));
         }
         return buffer.ToArray();
+    }
+
+    /// <summary>
+    /// Renders one page (1-based) to a SkiaSharp bitmap. <paramref name="bounds"/> (pixels at the given dpi,
+    /// origin top-left) renders only that part of the page. The caller owns the bitmap.
+    /// </summary>
+    public static SKBitmap RenderBitmap(
+        byte[] pdfBytes, int pageNumber, int dpi, string? password, RectangleF? bounds = null)
+    {
+        var options = new RenderOptions(Dpi: dpi, WithAnnotations: true, WithFormFill: true,
+            Bounds: bounds ?? default);
+        lock (PdfiumGate.Sync)
+        {
+            return Conversion.ToImage(pdfBytes, pageNumber - 1, password, options: options);
+        }
     }
 }

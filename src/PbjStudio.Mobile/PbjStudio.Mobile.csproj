@@ -76,7 +76,7 @@
 		<AndroidPackageFormat>apk</AndroidPackageFormat>
 		<AndroidEnableMarshalMethods>false</AndroidEnableMarshalMethods>
 		<EmbedAssembliesIntoApk>true</EmbedAssembliesIntoApk>
-		<RuntimeIdentifiers>android-arm64</RuntimeIdentifiers>
+		<RuntimeIdentifiers>android-arm64;android-x64</RuntimeIdentifiers>
 		<NoWarn>$(NoWarn);NU1701</NoWarn>
 	</PropertyGroup>
 	<ItemGroup>
