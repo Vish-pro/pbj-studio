@@ -1,3 +1,7 @@
+using Microsoft.Maui.Controls.PlatformConfiguration;
+using Microsoft.Maui.Controls.PlatformConfiguration.AndroidSpecific;
+using Application = Microsoft.Maui.Controls.Application;
+
 namespace PbjStudio.Mobile;
 
 public partial class App : Application
@@ -5,6 +9,8 @@ public partial class App : Application
 	public App()
 	{
 		AppDomain.CurrentDomain.UnhandledException += (_, e) => Preferences.Set("lastcrash", e.ExceptionObject?.ToString() ?? "");
+		// the page gets shorter for the keyboard instead of sliding up under the clock
+		On<Microsoft.Maui.Controls.PlatformConfiguration.Android>().UseWindowSoftInputModeAdjust(WindowSoftInputModeAdjust.Resize);
 		try { InitializeComponent(); }
 		catch (Exception ex) { _startError = ex; }
 	}

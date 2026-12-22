@@ -5,50 +5,49 @@ using SkiaSharp;
 
 namespace PbjStudio.Mobile;
 
+/// <summary>A sharp picture of part of a page, for when it is zoomed in. Part is in points on the page as displayed.</summary>
+internal readonly record struct PatchRequest(int Page, System.Drawing.RectangleF Part, int Dpi);
+
 /// <summary>
-/// One background worker that renders pages into Android bitmaps. The view asks for a priority list
-/// (visible pages first, then the neighbours); a generation counter drops results from an older
-/// document version, and the cache is capped by bytes. Old-generation bitmaps stay on screen until
-/// the new render replaces them, so a reload does not flash white.
+/// One background worker that draws pages into Android bitmaps: visible pages first, then sharp patches
+/// for the zoomed-in part, then the neighbours. A generation number drops results from an older version
+/// of the document. Old pictures stay on screen until the new ones are ready, so an edit never flashes.
 /// </summary>
 internal sealed class PageRenderQueue : IDisposable
 {
     internal sealed class Entry
     {
-        public Bitmap Bitmap = null!;
-        public long Bytes;
+        public required Bitmap Bitmap;
         public long Stamp;
-        public int Gen;
-        public int Dpi;
-        public long Ms;
+        public int Gen, Dpi;
+        public System.Drawing.RectangleF Part;
+        public bool Failed;
     }
 
     private readonly Dictionary<int, Entry> _cache = new();
+    private readonly Dictionary<int, Entry> _patches = new();
     private readonly Dictionary<int, long> _lastMs = new();
     private readonly object _wake = new();
-    private readonly Thread _worker;
     private readonly Action _onRendered;
     private readonly long _maxBytes;
     private byte[] _pdf;
     private string? _password;
-    private int _gen = 1;
-    private int[] _wanted = [];
-    private Func<int, int> _dpiFor = _ => 96;
-    private long _stamp;
-    private long _total;
+    private volatile int _gen = 1;
+    private (int Page, int Dpi)[] _wanted = [];
+    private int _visible;
+    private PatchRequest[] _wantedPatches = [];
+    private long _stamp, _total;
     private volatile bool _stop;
 
-    /// <summary>Held by the view while drawing, so the worker never recycles a bitmap in use.</summary>
+    /// <summary>Held by the view while drawing, so the worker never replaces a bitmap in use.</summary>
     public object Sync { get; } = new();
+    public int Generation => _gen;
 
-    public PageRenderQueue(byte[] pdf, string? password, Action onRendered, long maxBytes = 150L * 1024 * 1024)
+    public PageRenderQueue(byte[] pdf, string? password, Action onRendered, long maxBytes = 140L * 1024 * 1024)
     {
         _pdf = pdf; _password = password; _onRendered = onRendered; _maxBytes = maxBytes;
-        _worker = new Thread(Loop) { IsBackground = true, Name = "PdfRender" };
-        _worker.Start();
+        new Thread(Loop) { IsBackground = true, Name = "PdfRender" }.Start();
     }
-
-    public int Generation => _gen;
 
     /// <summary>Caller must hold <see cref="Sync"/>.</summary>
     public Entry? Peek(int page)
@@ -58,128 +57,138 @@ internal sealed class PageRenderQueue : IDisposable
         return e;
     }
 
-    public IReadOnlyDictionary<int, long> LastRenderMs { get { lock (Sync) return new Dictionary<int, long>(_lastMs); } }
-    public long CachedBytes { get { lock (Sync) return _total; } }
+    /// <summary>Caller must hold <see cref="Sync"/>.</summary>
+    public Entry? PeekPatch(int page) => _patches.GetValueOrDefault(page);
 
-    /// <summary>Replaces the document bytes; cached bitmaps become stale and are re-rendered when wanted.</summary>
-    public void Reset(byte[] pdf)
+    public string Stats()
     {
-        lock (_wake) { _pdf = pdf; _gen++; Monitor.PulseAll(_wake); }
+        lock (Sync) return $"cache={_total / 1048576}MB patches={_patches.Count} render: " +
+            string.Join(" ", _lastMs.OrderBy(k => k.Key).Select(k => k.Key > 0 ? $"p{k.Key}={k.Value}ms" : $"patch{-k.Key}={k.Value}ms"));
     }
 
-    /// <summary>Pages to render, in priority order, and the dpi each should use.</summary>
-    public void Want(int[] pagesInPriority, Func<int, int> dpiFor)
+    /// <summary>A new version of the document.</summary>
+    public void Reset(byte[] pdf, string? password)
     {
-        lock (_wake) { _wanted = pagesInPriority; _dpiFor = dpiFor; Monitor.PulseAll(_wake); }
+        lock (_wake) { _pdf = pdf; _password = password; _gen++; Monitor.PulseAll(_wake); }
+    }
+
+    /// <summary>Pages to draw in priority order; the first <paramref name="visible"/> are on screen now.</summary>
+    public void Want((int Page, int Dpi)[] pages, int visible)
+    {
+        lock (_wake) { _wanted = pages; _visible = visible; Monitor.PulseAll(_wake); }
+    }
+
+    public void WantPatches(PatchRequest[] patches)
+    {
+        lock (_wake)
+        {
+            _wantedPatches = patches;
+            lock (Sync)
+                foreach (var gone in _patches.Keys.Where(k => patches.All(p => p.Page != k)).ToList())
+                {
+                    _patches[gone].Bitmap.Recycle();
+                    _patches.Remove(gone);
+                }
+            Monitor.PulseAll(_wake);
+        }
     }
 
     private void Loop()
     {
-        while (!_stop)
+        while (true)
         {
-            int page = 0, dpi = 0, gen = 0; byte[] pdf;
+            PatchRequest job; bool isPatch; byte[] pdf; string? password; int gen;
             lock (_wake)
             {
-                while (!_stop)
-                {
-                    pdf = _pdf; gen = _gen;
-                    page = PickNext(out dpi);
-                    if (page != 0) break;
-                    Monitor.Wait(_wake);
-                }
+                while (!_stop && !PickNext(out job, out isPatch)) Monitor.Wait(_wake);
                 if (_stop) return;
-                pdf = _pdf; gen = _gen;
+                PickNext(out job, out isPatch);
+                pdf = _pdf; password = _password; gen = _gen;
             }
 
-            Bitmap? bmp = null; long ms = 0;
+            Bitmap? bmp = null;
+            var sw = Stopwatch.StartNew();
             try
             {
-                var sw = Stopwatch.StartNew();
-                using var sk = PdfPageRasterizer.RenderBitmap(pdf, page, dpi, _password);
+                using var sk = PdfPageRasterizer.RenderBitmap(pdf, job.Page, job.Dpi, password, isPatch ? job.Part : null);
                 bmp = ToAndroid(sk);
-                ms = sw.ElapsedMilliseconds;
             }
-            catch (Exception ex)
+            catch (Exception ex) { Android.Util.Log.Warn("PBJVIEW", $"render p{job.Page} failed: {ex.Message}"); }
+
+            if (_stop || gen != _gen) { bmp?.Recycle(); if (_stop) return; continue; }
+            lock (Sync)
             {
-                Android.Util.Log.Warn("PBJVIEW", $"render p{page} failed: {ex.Message}");
+                Store(isPatch ? _patches : _cache, job, bmp, gen);
+                _lastMs[isPatch ? -job.Page : job.Page] = sw.ElapsedMilliseconds;
+                if (!isPatch) Evict(job.Page);
             }
-
-            if (bmp is null)
-            {
-                // Avoid a hot loop on a page that cannot render: mark as done at this generation.
-                lock (Sync) { Store(page, null, gen, dpi, 0); }
-                continue;
-            }
-
-            bool keep;
-            lock (_wake) keep = gen == _gen;
-            if (!keep) { bmp.Recycle(); continue; }
-
-            lock (Sync) { Store(page, bmp, gen, dpi, ms); }
             _onRendered();
         }
     }
 
-    private int PickNext(out int dpi)
+    private bool PickNext(out PatchRequest job, out bool isPatch)
     {
-        dpi = 0;
-        foreach (var p in _wanted)
+        lock (Sync)
         {
-            var want = _dpiFor(p);
-            lock (Sync)
+            isPatch = false;
+            for (var i = 0; i < _wanted.Length; i++)
             {
-                if (_cache.TryGetValue(p, out var e) && e.Gen == _gen && e.Dpi == want) continue;
+                if (i == _visible)
+                    foreach (var p in _wantedPatches)
+                        if (!(_patches.TryGetValue(p.Page, out var e) && e.Gen == _gen && e.Dpi == p.Dpi && e.Part == p.Part))
+                        { job = p; isPatch = true; return true; }
+                var w = _wanted[i];
+                if (_cache.TryGetValue(w.Page, out var c) && c.Gen == _gen && c.Dpi == w.Dpi) continue;
+                job = new PatchRequest(w.Page, default, w.Dpi);
+                return true;
             }
-            dpi = want;
-            return p;
+            if (_visible >= _wanted.Length)
+                foreach (var p in _wantedPatches)
+                    if (!(_patches.TryGetValue(p.Page, out var e) && e.Gen == _gen && e.Dpi == p.Dpi && e.Part == p.Part))
+                    { job = p; isPatch = true; return true; }
         }
-        return 0;
+        job = default;
+        return false;
     }
 
-    private void Store(int page, Bitmap? bmp, int gen, int dpi, long ms)
+    private void Store(Dictionary<int, Entry> into, PatchRequest job, Bitmap? bmp, int gen)
     {
-        if (_cache.Remove(page, out var old)) { _total -= old.Bytes; old.Bitmap.Recycle(); }
-        if (bmp is null)
+        var count = ReferenceEquals(into, _cache);
+        if (into.Remove(job.Page, out var old))
         {
-            // Failed render: keep an empty marker is not possible without a bitmap; use a 1px bitmap.
-            bmp = Bitmap.CreateBitmap(1, 1, Bitmap.Config.Argb8888!)!;
+            if (count) _total -= old.Bitmap.ByteCount;
+            old.Bitmap.Recycle();
         }
-        var bytes = bmp.ByteCount;
-        _cache[page] = new Entry { Bitmap = bmp, Bytes = bytes, Stamp = ++_stamp, Gen = gen, Dpi = dpi, Ms = ms };
-        _total += bytes;
-        _lastMs[page] = ms;
-        Evict(page);
+        var failed = bmp is null; // remember the failure, so the page is not tried again and again
+        bmp ??= Bitmap.CreateBitmap(1, 1, Bitmap.Config.Argb8888!)!;
+        into[job.Page] = new Entry { Bitmap = bmp, Stamp = ++_stamp, Gen = gen, Dpi = job.Dpi, Part = job.Part, Failed = failed };
+        if (count) _total += bmp.ByteCount;
     }
 
     private void Evict(int keepPage)
     {
         if (_total <= _maxBytes) return;
-        var protect = new HashSet<int>(_wanted) { keepPage };
-        foreach (var kv in _cache.OrderBy(k => k.Value.Gen == _gen ? 1 : 0).ThenBy(k => k.Value.Stamp).ToList())
+        var wanted = _wanted;
+        foreach (var (page, e) in _cache.OrderBy(k => k.Value.Stamp).ToList())
         {
             if (_total <= _maxBytes) break;
-            if (protect.Contains(kv.Key)) continue;
-            _total -= kv.Value.Bytes;
-            kv.Value.Bitmap.Recycle();
-            _cache.Remove(kv.Key);
+            if (page == keepPage || wanted.Any(w => w.Page == page)) continue;
+            _total -= e.Bitmap.ByteCount;
+            e.Bitmap.Recycle();
+            _cache.Remove(page);
         }
     }
 
-    private static Bitmap ToAndroid(SKBitmap sk)
+    private static unsafe Bitmap ToAndroid(SKBitmap sk)
     {
-        var src = sk;
-        SKBitmap? converted = null;
-        if (sk.ColorType != SKColorType.Rgba8888)
-        {
-            converted = sk.Copy(SKColorType.Rgba8888);
-            src = converted;
-        }
+        SKBitmap? converted = sk.ColorType == SKColorType.Rgba8888 ? null : sk.Copy(SKColorType.Rgba8888);
+        var src = converted ?? sk;
         try
         {
             var bmp = Bitmap.CreateBitmap(src.Width, src.Height, Bitmap.Config.Argb8888!)!;
-            var bytes = new byte[src.ByteCount];
-            System.Runtime.InteropServices.Marshal.Copy(src.GetPixels(), bytes, 0, bytes.Length);
-            bmp.CopyPixelsFromBuffer(Java.Nio.ByteBuffer.Wrap(bytes));
+            using var buffer = Java.Nio.ByteBuffer.AllocateDirect(src.ByteCount)!;
+            Buffer.MemoryCopy((void*)src.GetPixels(), (void*)buffer.GetDirectBufferAddress(), src.ByteCount, src.ByteCount);
+            bmp.CopyPixelsFromBuffer(buffer);
             return bmp;
         }
         finally { converted?.Dispose(); }
@@ -189,11 +198,10 @@ internal sealed class PageRenderQueue : IDisposable
     {
         _stop = true;
         lock (_wake) Monitor.PulseAll(_wake);
-        _worker.Join(3000);
         lock (Sync)
         {
-            foreach (var e in _cache.Values) e.Bitmap.Recycle();
-            _cache.Clear(); _total = 0;
+            foreach (var e in _cache.Values.Concat(_patches.Values)) e.Bitmap.Recycle();
+            _cache.Clear(); _patches.Clear(); _total = 0;
         }
     }
 }

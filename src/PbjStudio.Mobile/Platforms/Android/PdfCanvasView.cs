@@ -1,3 +1,4 @@
+using Android.Animation;
 using Android.Content;
 using Android.Graphics;
 using Android.OS;
@@ -5,96 +6,124 @@ using Android.Util;
 using Android.Views;
 using Android.Widget;
 using KcsPdfSigner.Core;
+using KcsPdfSigner.Core.Documents;
 using PbjStudio.Mobile.Controls;
 using Color = Android.Graphics.Color;
-using View = Android.Views.View;
 using Paint = Android.Graphics.Paint;
-using RectF = Android.Graphics.RectF;
+using Path = Android.Graphics.Path;
 using PointF = Android.Graphics.PointF;
+using RectF = Android.Graphics.RectF;
+using View = Android.Views.View;
 
 namespace PbjStudio.Mobile;
 
 /// <summary>
-/// Native page stack. Content coordinates: pages are stacked top to bottom, each as wide as the view
-/// at scale 1. Screen = content * Scale + (OffsetX, OffsetY). Only visible pages are drawn, from the
-/// bitmap cache; everything else is the black background.
+/// All pages in one native view. Content coordinates: the pages laid out at zoom 1, as wide as the view.
+/// Screen = content * _scale + (_ox, _oy). Only the visible pages are drawn, from the render queue's pictures.
+/// This file: loading, layout and drawing. PdfCanvasView.Touch.cs: fingers and text selection.
 /// </summary>
-public class PdfCanvasView : View
+public partial class PdfCanvasView : View
 {
     internal static WeakReference<PdfCanvasView>? Current;
+    internal PdfCanvas? Owner;
 
-    private const float GapDp = 8f;
+    private const int GridColumns = 3;
+    private const float MinScale = 1f, MaxScale = 6f;
 
-    private readonly GestureDetector _gestures;
-    private readonly OverScroller _scroller;
+    private readonly float _dp;
     private readonly Paint _white = new() { Color = Color.White };
     private readonly Paint _bitmapPaint = new(PaintFlags.FilterBitmap);
-    private readonly Paint _hitPaint = new() { Color = Color.Argb(110, 255, 214, 0) };
-    private readonly Paint _framePaint = new(PaintFlags.AntiAlias) { Color = Color.Argb(255, 0, 122, 255), StrokeWidth = 4f };
-    private readonly Paint _areaFill = new() { Color = Color.Argb(50, 0, 122, 255) };
-    private readonly Paint _areaStroke = new(PaintFlags.AntiAlias) { Color = Color.Argb(255, 0, 122, 255), StrokeWidth = 3f };
-    private readonly float _gap;
+    private readonly Paint _hit = new() { Color = Color.Argb(110, 255, 214, 0) };
+    private readonly Paint _hitNow = new() { Color = Color.Argb(150, 255, 120, 0) };
+    private readonly Paint _select = new() { Color = Color.Argb(80, 33, 118, 255) };
+    private readonly Paint _handle = new(PaintFlags.AntiAlias) { Color = Color.Argb(255, 33, 118, 255) };
+    private readonly Paint _line = new(PaintFlags.AntiAlias);
+    private readonly Paint _fill = new(PaintFlags.AntiAlias);
+    private readonly Paint _text = new(PaintFlags.AntiAlias) { Color = Color.White, TextAlign = Paint.Align.Center };
+    private readonly ColorMatrixColorFilter _invert = new(new ColorMatrix(
+        [-1, 0, 0, 0, 255, 0, -1, 0, 0, 255, 0, 0, -1, 0, 255, 0, 0, 0, 1, 0]));
 
     private List<PdfPageInfo> _pages = [];
-    private float[] _top = [];     // content y of each page's top
-    private float[] _height = [];  // content height of each page
-    private float _contentWidth, _contentHeight;
+    private RectF[] _slot = [];        // where each page sits, content coordinates
+    private int _columns = 1;
+    private float _contentHeight, _topInset, _bottomInset;
+    private float _scale = 1f, _ox, _oy;
     private PageRenderQueue? _queue;
-    private byte[]? _bytes;
     private string? _path, _password;
-    private int _loadToken;
-    private int _current = 1;
+    private int _loadToken, _current;
+    private bool _night, _grid;
+    private (int Index, float Fraction)? _goAfterLayout;
 
-    // Zoom state (pinch gestures arrive in a later step).
-    internal float Scale = 1f, OffsetX, OffsetY;
-    internal float MinScale = 1f, MaxScale = 5f;
+    private HashSet<int> _selectedPages = [];
+    private IReadOnlyList<PdfHit> _hits = [];
+    private IReadOnlyList<PdfMark> _marks = [];
+    private int _currentHit = -1;
 
-    // Area drawing
-    private int _areaPage;
-    private PointF? _areaStart, _areaEnd;
-
-    private IReadOnlyCollection<int> _selected = Array.Empty<int>();
-    private IReadOnlyList<PdfHit> _hits = Array.Empty<PdfHit>();
-
-    public PdfCanvasMode Mode { get; set; }
-
-    public IReadOnlyCollection<int> SelectedPages { get => _selected; set { _selected = value; Invalidate(); } }
-    public IReadOnlyList<PdfHit> SearchHits { get => _hits; set { _hits = value; Invalidate(); } }
-
-    public event Action<int, System.Drawing.PointF>? PageTapped;
-    public event Action<int>? CurrentPageChanged;
-    public event Action<int, IReadOnlyList<System.Drawing.RectangleF>, string>? TextSelected;
-    public event Action<int, System.Drawing.RectangleF>? AreaDrawn;
-
-    public int PageCount => _pages.Count;
-    public int CurrentPageNumber => _current;
+    private sealed class Pending { public required PdfMark Mark; public bool Saved; public int NeedGen = int.MaxValue; }
+    private readonly SortedDictionary<int, Pending> _pending = new();
 
     public PdfCanvasView(Context? context) : base(context)
     {
+        _dp = Resources!.DisplayMetrics!.Density;
         SetBackgroundColor(Color.Black);
-        _gap = TypedValue.ApplyDimension(ComplexUnitType.Dip, GapDp, Resources!.DisplayMetrics);
-        _scroller = new OverScroller(context);
-        _gestures = new GestureDetector(context, new Gestures(this));
+        ContentDescription = "PDF pages";
+        InitTouch(context!);
         Current = new WeakReference<PdfCanvasView>(this);
+    }
+
+    // ------------------------------------------------------------------ settings
+
+    public IReadOnlyCollection<int> SelectedPages { set { _selectedPages = [.. value]; Invalidate(); } }
+    public IReadOnlyList<PdfHit> SearchHits { set { _hits = value; Invalidate(); } }
+    public int CurrentHit { set { _currentHit = value; Invalidate(); } }
+    public IReadOnlyList<PdfMark> Marks { set { _marks = value; Invalidate(); } }
+
+    public bool Night
+    {
+        set
+        {
+            _night = value;
+            _bitmapPaint.SetColorFilter(value ? _invert : null);
+            _white.Color = value ? Color.Black : Color.White;
+            Invalidate();
+        }
+    }
+
+    public bool GridMode
+    {
+        set
+        {
+            if (_grid == value) return;
+            var page = Math.Max(1, _current);
+            _grid = value;
+            _columns = value ? GridColumns : 1;
+            ClearSelection();
+            _scroller.ForceFinished(true);
+            _scale = 1; _ox = 0;
+            Relayout();
+            if (_slot.Length > 0) { _oy = _topInset - _slot[Math.Min(page, _slot.Length) - 1].Top; Clamp(); }
+            Moved();
+        }
+    }
+
+    public void SetInsets(double top, double bottom)
+    {
+        var atTop = _oy >= _topInset - 1 && _scale <= 1.001f;
+        _topInset = (float)top; _bottomInset = (float)bottom;
+        if (atTop) _oy = _topInset;
+        Clamp(); Moved();
     }
 
     // ------------------------------------------------------------------ loading
 
-    public void Load(string path, string? password)
-    {
-        _path = path; _password = password;
-        StartLoad(resetView: true);
-    }
+    public void Load(string path, string? password) { _path = path; _password = password; StartLoad(reset: true); }
+    public void Reload(string? password) { _password = password; if (_path is not null) StartLoad(reset: false); }
 
-    public void Reload()
-    {
-        if (_path is not null) StartLoad(resetView: false);
-    }
-
-    private void StartLoad(bool resetView)
+    private void StartLoad(bool reset)
     {
         var token = ++_loadToken;
-        var path = _path!; var pwd = _password;
+        var (path, pwd) = (_path!, _password);
+        var saved = _pending.Values.Where(p => p.Saved && p.NeedGen == int.MaxValue).ToList();
         Task.Run(() =>
         {
             try
@@ -103,40 +132,51 @@ public class PdfCanvasView : View
                 var infos = new List<PdfPageInfo>();
                 var props = new iText.Kernel.Pdf.ReaderProperties();
                 if (pwd is not null) props.SetPassword(System.Text.Encoding.UTF8.GetBytes(pwd));
-                using var pdf = new iText.Kernel.Pdf.PdfDocument(new iText.Kernel.Pdf.PdfReader(path, props));
+                using var stream = new MemoryStream(bytes);
+                using var pdf = new iText.Kernel.Pdf.PdfDocument(new iText.Kernel.Pdf.PdfReader(stream, props));
                 for (var n = 1; n <= pdf.GetNumberOfPages(); n++) infos.Add(PageGeometry.Describe(pdf.GetPage(n), n));
-                Post(() => { if (token == _loadToken) Apply(bytes, infos, resetView); });
+                Post(() => { if (token == _loadToken) Loaded(bytes, pwd, infos, reset, saved); });
             }
-            catch (Exception ex) { Log.Warn("PBJVIEW", $"load failed: {ex.Message}"); }
+            catch (Exception ex)
+            {
+                Log.Warn("PBJVIEW", $"load failed: {ex}");
+                Post(() => Owner?.RaiseLoadFailed(ex.Message));
+            }
         });
     }
 
-    private void Apply(byte[] bytes, List<PdfPageInfo> infos, bool resetView)
+    private void Loaded(byte[] bytes, string? pwd, List<PdfPageInfo> infos, bool reset, List<Pending> saved)
     {
-        // Remember position as page index + fraction so a reload with a different page count stays put.
-        var anchor = (_pages.Count > 0 && !resetView) ? AnchorAtTop() : (0, 0f);
-        _bytes = bytes;
+        var anchor = Anchor();
         _pages = infos;
+        _chars.Clear(); _charsLoading.Clear();
+        if (_selPage > infos.Count) ClearSelection();
+        if (_queue is null) _queue = new PageRenderQueue(bytes, pwd, PostInvalidate);
+        else _queue.Reset(bytes, pwd);
+        foreach (var p in saved) p.NeedGen = _queue.Generation;
         Relayout();
-        if (_queue is null) _queue = new PageRenderQueue(bytes, _password, () => PostInvalidate());
-        else _queue.Reset(bytes);
-        if (resetView) { Scale = 1f; OffsetX = 0; OffsetY = 0; }
-        else RestoreAnchor(anchor);
-        ClampOffsets();
-        RequestRenders();
-        Invalidate();
+        if (reset) { _scale = 1; _ox = 0; _oy = _topInset; _current = 0; }
+        else Restore(anchor);
+        Clamp(); Moved();
+        Owner?.RaiseCurrentPageChanged(Math.Max(1, _current)); // the page count may have changed
     }
 
     public void Release()
     {
         _loadToken++;
+        RemoveCallbacks(_settle);
         _queue?.Dispose(); _queue = null;
+        _pages = []; _slot = [];
         if (Current is not null && Current.TryGetTarget(out var c) && c == this) Current = null;
     }
 
-    protected override void OnDetachedFromWindow()
+    public void BeginPending(int id, PdfMark mark) { _pending[id] = new Pending { Mark = mark }; Invalidate(); }
+
+    public void EndPending(int id, bool saved)
     {
-        base.OnDetachedFromWindow();
+        if (!saved) _pending.Remove(id);
+        else if (_pending.TryGetValue(id, out var p)) p.Saved = true;
+        Invalidate();
     }
 
     // ------------------------------------------------------------------ layout
@@ -144,303 +184,332 @@ public class PdfCanvasView : View
     protected override void OnSizeChanged(int w, int h, int oldw, int oldh)
     {
         base.OnSizeChanged(w, h, oldw, oldh);
-        if (_pages.Count == 0) return;
-        var anchor = AnchorAtTop();
+        var anchor = Anchor();
         Relayout();
-        RestoreAnchor(anchor);
-        ClampOffsets();
-        RequestRenders();
+        Restore(anchor);
+        Clamp(); Moved();
     }
 
     private void Relayout()
     {
-        var n = _pages.Count;
-        _top = new float[n]; _height = new float[n];
-        _contentWidth = Math.Max(1, Width);
-        float y = 0;
-        for (var i = 0; i < n; i++)
+        var gap = _grid ? 12 * _dp : 0; // reading: pages run on with no line between them
+        var caption = _grid ? 22 * _dp : 0;
+        var columnWidth = _grid ? (Width - gap * (_columns + 1)) / _columns : Width;
+        _slot = new RectF[_pages.Count];
+        float y = _grid ? gap : 0, rowHeight = 0;
+        for (var i = 0; i < _slot.Length; i++)
         {
             var (pw, ph) = PreviewGeometry.RotatedSize(_pages[i]);
-            if (pw <= 0 || ph <= 0) { pw = 595; ph = 842; }
-            _top[i] = y;
-            _height[i] = (float)(_contentWidth * ph / pw);
-            y += _height[i] + _gap;
+            if (pw <= 0 || ph <= 0) (pw, ph) = (595, 842);
+            var column = i % _columns;
+            var height = (float)(columnWidth * ph / pw);
+            var width = columnWidth;
+            if (_grid && height > columnWidth * 1.45f) { height = columnWidth * 1.45f; width = (float)(height * pw / ph); }
+            var x = _grid ? gap + column * (columnWidth + gap) + (columnWidth - width) / 2 : 0;
+            _slot[i] = new RectF(x, y, x + width, y + height);
+            rowHeight = Math.Max(rowHeight, height);
+            if (column == _columns - 1 || i == _slot.Length - 1) { y += rowHeight + caption + gap; rowHeight = 0; }
         }
-        _contentHeight = Math.Max(0, y - _gap);
+        _contentHeight = Math.Max(0, _grid ? y : y - gap);
     }
 
-    private (int Index, float Fraction) AnchorAtTop()
+    private (int Index, float Fraction) Anchor()
     {
-        if (_top.Length == 0) return (0, 0);
-        var contentY = -OffsetY / Scale;
-        var i = PageIndexAt(contentY);
-        return (i, (contentY - _top[i]) / Math.Max(1f, _height[i]));
+        if (_slot.Length == 0) return (0, 0);
+        var y = (_topInset - _oy) / _scale;
+        var i = PageAt(y);
+        return (i, (y - _slot[i].Top) / Math.Max(1f, _slot[i].Height()));
     }
 
-    private void RestoreAnchor((int Index, float Fraction) a)
+    private void Restore((int Index, float Fraction) a)
     {
-        if (_top.Length == 0) return;
-        var i = Math.Min(a.Index, _top.Length - 1);
-        OffsetY = -(_top[i] + a.Fraction * _height[i]) * Scale;
+        if (_slot.Length == 0) return;
+        var s = _slot[Math.Min(a.Index, _slot.Length - 1)];
+        _oy = _topInset - (s.Top + a.Fraction * s.Height()) * _scale;
     }
 
-    private int PageIndexAt(float contentY)
+    /// <summary>The first page of the row that starts at or above this height.</summary>
+    private int PageAt(float contentY)
     {
-        var lo = 0; var hi = _top.Length - 1;
+        int lo = 0, hi = (_slot.Length - 1) / _columns;
         while (lo < hi)
         {
             var mid = (lo + hi + 1) / 2;
-            if (_top[mid] <= contentY) lo = mid; else hi = mid - 1;
+            if (_slot[mid * _columns].Top <= contentY) lo = mid; else hi = mid - 1;
         }
-        return lo;
+        return lo * _columns;
     }
 
-    private void ClampOffsets()
+    private void Clamp()
     {
-        var sw = _contentWidth * Scale;
-        var sh = _contentHeight * Scale;
-        OffsetX = sw <= Width ? (Width - sw) / 2f : Math.Clamp(OffsetX, Width - sw, 0f);
-        OffsetY = sh <= Height ? 0f : Math.Clamp(OffsetY, Height - sh, 0f);
+        var sw = Width * _scale;
+        var sh = _contentHeight * _scale;
+        _ox = sw <= Width ? (Width - sw) / 2f : Math.Clamp(_ox, Width - sw, 0f);
+        var room = Height - _topInset - _bottomInset;
+        _oy = sh <= room ? _topInset : Math.Clamp(_oy, Height - _bottomInset - sh, _topInset);
     }
-
-    // ------------------------------------------------------------------ rendering requests
 
     private (int First, int Last) VisibleRange()
     {
-        if (_top.Length == 0) return (0, -1);
-        var y0 = -OffsetY / Scale;
-        var y1 = (Height - OffsetY) / Scale;
-        var first = PageIndexAt(y0);
-        var last = PageIndexAt(y1);
-        return (first, last);
+        if (_slot.Length == 0) return (0, -1);
+        var last = Math.Min(_slot.Length - 1, PageAt((Height - _oy) / _scale) + _columns - 1);
+        return (PageAt(-_oy / _scale), last);
     }
 
-    private int DpiFor(int page)
-    {
-        var (pw, _) = PreviewGeometry.RotatedSize(_pages[page - 1]);
-        if (pw <= 0) return 96;
-        return Math.Clamp((int)Math.Round(72.0 * _contentWidth / pw), 36, 600);
-    }
+    // ------------------------------------------------------------------ what to draw next
 
-    private void RequestRenders()
+    /// <summary>Call after any scroll, zoom or layout change.</summary>
+    private void Moved()
     {
-        if (_queue is null || _pages.Count == 0) return;
+        Invalidate();
+        if (_queue is null || _slot.Length == 0 || Width == 0) return;
         var (first, last) = VisibleRange();
-        var order = new List<int>();
-        for (var i = first; i <= last; i++) order.Add(i + 1);
-        if (last + 1 < _pages.Count) order.Add(last + 2);
-        if (first - 1 >= 0) order.Add(first);
-        var pages = _pages;
-        var width = _contentWidth;
-        _queue.Want(order.ToArray(), p => DpiFor(p));
-        UpdateCurrent();
+        var order = new List<(int, int)>();
+        for (var i = first; i <= last; i++) order.Add((i + 1, BaseDpi(i)));
+        var visible = order.Count;
+        for (var k = 1; k <= _columns; k++)
+        {
+            if (last + k < _slot.Length) order.Add((last + k + 1, BaseDpi(last + k)));
+            if (first - k >= 0) order.Add((first - k + 1, BaseDpi(first - k)));
+        }
+        _queue.Want(order.ToArray(), visible);
+
+        var middle = ((_topInset + Height - _bottomInset) / 2f - _oy) / _scale;
+        var page = PageAt(middle) + 1;
+        if (_oy >= _topInset - 1) page = 1;
+        if (page != _current) { _current = page; Owner?.RaiseCurrentPageChanged(page); }
+
+        RemoveCallbacks(_settle);
+        PostDelayed(_settle, 90);
     }
 
-    private void UpdateCurrent()
+    private int BaseDpi(int i)
     {
-        if (_top.Length == 0) return;
-        var centre = (Height / 2f - OffsetY) / Scale;
-        var page = PageIndexAt(centre) + 1;
-        if (page == _current) return;
-        _current = page;
-        CurrentPageChanged?.Invoke(page);
+        var (pw, _) = PreviewGeometry.RotatedSize(_pages[i]);
+        return pw <= 0 ? 96 : Math.Clamp((int)Math.Round(72.0 * _slot[i].Width() / pw), 12, 400);
     }
+
+    /// <summary>Movement has stopped: ask for a sharp picture of what is on screen, and read its text.</summary>
+    private void Settled()
+    {
+        if (_queue is null || _slot.Length == 0) return;
+        var patches = new List<PatchRequest>();
+        if (_scale > 1.05f && !_grid)
+        {
+            var (first, last) = VisibleRange();
+            float margin = 0.15f * Width;
+            for (var i = first; i <= last; i++)
+            {
+                var s = _slot[i];
+                var part = new RectF((-margin - _ox) / _scale, (-margin - _oy) / _scale, (Width + margin - _ox) / _scale, (Height + margin - _oy) / _scale);
+                if (!part.Intersect(s)) continue;
+                var (pw, ph) = PreviewGeometry.RotatedSize(_pages[i]);
+                float kx = (float)pw / s.Width(), ky = (float)ph / s.Height();
+                var rect = new System.Drawing.RectangleF((part.Left - s.Left) * kx, (part.Top - s.Top) * ky, part.Width() * kx, part.Height() * ky);
+                if (rect.Width < 2 || rect.Height < 2) continue;
+                patches.Add(new PatchRequest(i + 1, rect, (int)Math.Round(72 * _scale / kx)));
+            }
+        }
+        _queue.WantPatches(patches.ToArray());
+        if (!_grid && _current > 0) LoadChars(_current);
+    }
+
+    // ------------------------------------------------------------------ moving about
 
     public void GoToPage(int page)
     {
-        if (_top.Length == 0) return;
-        page = Math.Clamp(page, 1, _top.Length);
+        if (_slot.Length == 0) return;
         _scroller.ForceFinished(true);
-        OffsetY = -_top[page - 1] * Scale;
-        ClampOffsets();
-        RequestRenders();
-        Invalidate();
+        _oy = _topInset - _slot[Math.Clamp(page, 1, _slot.Length) - 1].Top * _scale;
+        Clamp(); Moved(); ShowThumb();
+    }
+
+    public void ShowHit(PdfHit hit)
+    {
+        if (hit.Page < 1 || hit.Page > _slot.Length || ToContent(hit.Page - 1, hit.Left, hit.Bottom, hit.Width, hit.Height) is not { } r) return;
+        _scroller.ForceFinished(true);
+        _oy = _topInset + (Height - _topInset - _bottomInset) / 3f - r.CenterY() * _scale;
+        _ox = Width / 2f - r.CenterX() * _scale;
+        Clamp(); Moved();
+    }
+
+    private void ZoomAnimated(float target, float fx, float fy)
+    {
+        var from = _scale;
+        var cx = (fx - _ox) / from; var cy = (fy - _oy) / from;
+        var a = ValueAnimator.OfFloat(from, target)!;
+        a.SetDuration(220);
+        a.SetInterpolator(new Android.Views.Animations.DecelerateInterpolator());
+        a.Update += (_, e) =>
+        {
+            _scale = (float)e.Animation.AnimatedValue!;
+            _ox = fx - cx * _scale; _oy = fy - cy * _scale;
+            Clamp(); Moved();
+        };
+        a.Start();
     }
 
     // ------------------------------------------------------------------ drawing
 
-    protected override void OnDraw(Canvas? canvas)
+    protected override void OnDraw(Canvas canvas)
     {
         base.OnDraw(canvas);
-        if (canvas is null) return;
-        canvas.DrawColor(Color.Black);
-        if (_pages.Count == 0) return;
-
+        if (_slot.Length == 0) return;
         var (first, last) = VisibleRange();
-        var q = _queue;
-        var count = canvas.Save();
-        canvas.Translate(OffsetX, OffsetY);
-        canvas.Scale(Scale, Scale);
-
+        var saved = canvas.Save();
+        canvas.Translate(_ox, _oy);
+        canvas.Scale(_scale, _scale);
+        List<int>? finished = null;
         for (var i = first; i <= last; i++)
         {
-            var rect = new RectF(0, _top[i], _contentWidth, _top[i] + _height[i]);
-            canvas.DrawRect(rect, _white);
-
-            if (q is not null)
+            if (_pageDrag && i == _dragPage) { _fill.Color = Color.Argb(255, 40, 40, 40); canvas.DrawRect(_slot[i], _fill); continue; }
+            var gen = DrawPage(canvas, i, _slot[i]);
+            foreach (var (id, p) in _pending)
             {
-                lock (q.Sync)
-                {
-                    var e = q.Peek(i + 1);
-                    if (e is not null && !e.Bitmap.IsRecycled && e.Bitmap.Width > 1)
-                        canvas.DrawBitmap(e.Bitmap, null, rect, _bitmapPaint);
-                }
+                if (p.Mark.Page != i + 1) continue;
+                if (gen >= p.NeedGen) (finished ??= []).Add(id);
+                else DrawMark(canvas, p.Mark);
             }
+            foreach (var m in _marks) if (m.Page == i + 1) DrawMark(canvas, m);
+            for (var h = 0; h < _hits.Count; h++)
+                if (_hits[h] is var x && x.Page == i + 1 && ToContent(i, x.Left, x.Bottom, x.Width, x.Height) is { } r)
+                    canvas.DrawRect(r, h == _currentHit ? _hitNow : _hit);
+            if (_grid) DrawGridExtras(canvas, i);
+        }
+        if (finished is not null) foreach (var id in finished) _pending.Remove(id);
+        DrawSelection(canvas);
+        DrawStroke(canvas);
+        if (_pageDrag) DrawPageDrag(canvas);
+        canvas.RestoreToCount(saved);
+        DrawThumb(canvas);
+    }
 
-            if (_hits.Count > 0)
+    /// <summary>Draws one page and returns the document version its picture came from.</summary>
+    private int DrawPage(Canvas canvas, int i, RectF at)
+    {
+        canvas.DrawRect(at, _white);
+        if (_queue is not { } q) return 0;
+        lock (q.Sync)
+        {
+            if (q.Peek(i + 1) is not { } e) return 0;
+            if (e.Failed)
             {
-                foreach (var h in _hits)
-                    if (h.Page == i + 1 && ToContentRect(i, h.Left, h.Bottom, h.Width, h.Height) is { } r)
-                        canvas.DrawRect(r, _hitPaint);
+                _text.TextSize = 14 * _dp; _text.Color = Color.Gray;
+                canvas.DrawText("This page can't be shown", at.CenterX(), at.CenterY(), _text);
+                return e.Gen;
             }
-
-            if (_selected.Contains(i + 1))
+            canvas.DrawBitmap(e.Bitmap, null, at, _bitmapPaint);
+            if (_scale > 1.05f && q.PeekPatch(i + 1) is { Failed: false } patch && patch.Gen >= e.Gen)
             {
-                _framePaint.SetStyle(Paint.Style.Stroke);
-                canvas.DrawRect(rect, _framePaint);
+                var (pw, ph) = PreviewGeometry.RotatedSize(_pages[i]);
+                float kx = at.Width() / (float)pw, ky = at.Height() / (float)ph;
+                canvas.DrawBitmap(patch.Bitmap, null, new RectF(at.Left + patch.Part.Left * kx, at.Top + patch.Part.Top * ky,
+                    at.Left + patch.Part.Right * kx, at.Top + patch.Part.Bottom * ky), _bitmapPaint);
             }
+            return e.Gen;
         }
+    }
 
-        if (_areaStart is { } s && _areaEnd is { } en && _areaPage > 0)
+    private void DrawGridExtras(Canvas canvas, int i)
+    {
+        var s = _slot[i];
+        var on = _selectedPages.Contains(i + 1);
+        _text.TextSize = 12 * _dp; _text.Color = on ? Color.White : Color.Argb(255, 170, 170, 170);
+        canvas.DrawText($"{i + 1}", s.CenterX(), s.Bottom + 16 * _dp, _text);
+        if (!on) return;
+        _line.SetStyle(Paint.Style.Stroke); _line.Color = _handle.Color; _line.StrokeWidth = 3 * _dp;
+        canvas.DrawRect(s, _line);
+        var (x, y, r) = (s.Right - 14 * _dp, s.Top + 14 * _dp, 10 * _dp);
+        canvas.DrawCircle(x, y, r, _handle);
+        _line.Color = Color.White; _line.StrokeWidth = 2 * _dp;
+        canvas.DrawLine(x - r * .45f, y, x - r * .1f, y + r * .38f, _line);
+        canvas.DrawLine(x - r * .1f, y + r * .38f, x + r * .5f, y - r * .35f, _line);
+    }
+
+    private void DrawMark(Canvas canvas, PdfMark m)
+    {
+        var color = new Color(unchecked((int)m.Argb));
+        var perPoint = _slot[m.Page - 1].Width() / (float)PreviewGeometry.RotatedSize(_pages[m.Page - 1]).Width;
+        _line.SetStyle(Paint.Style.Stroke); _line.Color = color;
+        _line.StrokeWidth = m.LineWidth * perPoint; _line.StrokeCap = Paint.Cap.Round; _line.StrokeJoin = Paint.Join.Round;
+        _fill.Color = color;
+        foreach (var b in m.Boxes)
         {
-            var r = new RectF(Math.Min(s.X, en.X), Math.Min(s.Y, en.Y), Math.Max(s.X, en.X), Math.Max(s.Y, en.Y));
-            canvas.DrawRect(r, _areaFill);
-            _areaStroke.SetStyle(Paint.Style.Stroke);
-            canvas.DrawRect(r, _areaStroke);
-        }
-
-        canvas.RestoreToCount(count);
-    }
-
-    /// <summary>A PDF user-space box as a rectangle in content coordinates.</summary>
-    private RectF? ToContentRect(int index, float left, float bottom, float width, float height)
-    {
-        var info = _pages[index];
-        var user = new iText.Kernel.Geom.Rectangle(left, bottom, width, height);
-        var d = PageGeometry.UserToDisplay(info, user);
-        var (dw, dh) = PageGeometry.DisplaySize(info);
-        if (dw <= 0 || dh <= 0) return null;
-        var sx = _contentWidth / dw; var sy = _height[index] / dh;
-        return new RectF(d.GetLeft() * sx, _top[index] + (dh - d.GetTop()) * sy,
-                         d.GetRight() * sx, _top[index] + (dh - d.GetBottom()) * sy);
-    }
-
-    // ------------------------------------------------------------------ touch
-
-    private PointF ScreenToContent(float x, float y) => new((x - OffsetX) / Scale, (y - OffsetY) / Scale);
-
-    private (float X, float Y) ContentToPdf(int index, float cx, float cy)
-        => PreviewGeometry.FromPreview(cx, cy - _top[index], _pages[index], _contentWidth, _height[index]);
-
-    public override bool OnTouchEvent(MotionEvent? e)
-    {
-        if (e is null) return false;
-        if (Mode == PdfCanvasMode.DrawArea && _pages.Count > 0 && e.PointerCount == 1)
-            return HandleDraw(e);
-        return _gestures.OnTouchEvent(e) || base.OnTouchEvent(e);
-    }
-
-    private bool HandleDraw(MotionEvent e)
-    {
-        var c = ScreenToContent(e.GetX(), e.GetY());
-        switch (e.ActionMasked)
-        {
-            case MotionEventActions.Down:
-                _scroller.ForceFinished(true);
-                _areaPage = PageIndexAt(c.Y) + 1;
-                _areaStart = _areaEnd = Clamp(_areaPage - 1, c);
-                Parent?.RequestDisallowInterceptTouchEvent(true);
-                Invalidate();
-                return true;
-            case MotionEventActions.Move when _areaStart is not null:
-                _areaEnd = Clamp(_areaPage - 1, c);
-                Invalidate();
-                return true;
-            case MotionEventActions.Up when _areaStart is { } s && _areaEnd is { } en:
+            if (ToContent(m.Page - 1, b.Left, b.Top, b.Width, b.Height) is not { } r) continue; // Top is the PDF bottom here
+            switch (m.Style)
             {
-                _areaEnd = Clamp(_areaPage - 1, c);
-                en = _areaEnd!;
-                var idx = _areaPage - 1;
-                var a = ContentToPdf(idx, s.X, s.Y);
-                var b = ContentToPdf(idx, en.X, en.Y);
-                var rect = new System.Drawing.RectangleF(Math.Min(a.X, b.X), Math.Min(a.Y, b.Y), Math.Abs(a.X - b.X), Math.Abs(a.Y - b.Y));
-                _areaStart = _areaEnd = null;
-                Invalidate();
-                if (rect.Width > 2 && rect.Height > 2) AreaDrawn?.Invoke(_areaPage, rect);
-                return true;
+                case PdfMarkStyle.Fill:
+                    // like real highlighter ink: the words under it stay black
+                    if (OperatingSystem.IsAndroidVersionAtLeast(29)) _fill.BlendMode = Android.Graphics.BlendMode.Multiply;
+                    canvas.DrawRect(r, _fill);
+                    if (OperatingSystem.IsAndroidVersionAtLeast(29)) _fill.BlendMode = null;
+                    break;
+                case PdfMarkStyle.Frame: canvas.DrawRect(r, _line); break;
+                case PdfMarkStyle.Underline: canvas.DrawLine(r.Left, r.Bottom, r.Right, r.Bottom, _line); break;
+                case PdfMarkStyle.Strike: canvas.DrawLine(r.Left, r.CenterY(), r.Right, r.CenterY(), _line); break;
             }
-            case MotionEventActions.Cancel:
-                _areaStart = _areaEnd = null;
-                Invalidate();
-                return true;
         }
-        return true;
-    }
-
-    private PointF Clamp(int index, PointF p)
-        => new(Math.Clamp(p.X, 0, _contentWidth), Math.Clamp(p.Y, _top[index], _top[index] + _height[index]));
-
-    public override void ComputeScroll()
-    {
-        base.ComputeScroll();
-        if (_scroller.ComputeScrollOffset())
+        if (m.Points is { Count: > 1 } points)
         {
-            OffsetX = -_scroller.CurrX;
-            OffsetY = -_scroller.CurrY;
-            ClampOffsets();
-            RequestRenders();
-            PostInvalidateOnAnimation();
+            using var path = new Path();
+            for (var k = 0; k < points.Count; k++)
+            {
+                if (ToContent(m.Page - 1, points[k].X, points[k].Y, 0, 0) is not { } p) continue;
+                if (k == 0) path.MoveTo(p.Left, p.Top); else path.LineTo(p.Left, p.Top);
+            }
+            canvas.DrawPath(path, _line);
         }
     }
 
-    private sealed class Gestures(PdfCanvasView v) : GestureDetector.SimpleOnGestureListener
+    // ------------------------------------------------------------------ coordinates
+
+    /// <summary>A PDF user-space box in content coordinates.</summary>
+    private RectF? ToContent(int i, float left, float bottom, float width, float height)
     {
-        public override bool OnDown(MotionEvent e) { v._scroller.ForceFinished(true); return true; }
-
-        public override bool OnScroll(MotionEvent? e1, MotionEvent e2, float dx, float dy)
+        if (i < 0 || i >= _pages.Count) return null;
+        var s = _slot[i];
+        var info = _pages[i];
+        var r = PreviewGeometry.ToPreview(new SignaturePlacement
         {
-            v.OffsetX -= dx; v.OffsetY -= dy;
-            v.ClampOffsets(); v.RequestRenders(); v.Invalidate();
-            return true;
-        }
-
-        public override bool OnFling(MotionEvent? e1, MotionEvent e2, float vx, float vy)
-        {
-            var sw = (int)(v._contentWidth * v.Scale); var sh = (int)(v._contentHeight * v.Scale);
-            var minX = 0; var maxX = Math.Max(0, sw - v.Width);
-            var minY = 0; var maxY = Math.Max(0, sh - v.Height);
-            v._scroller.Fling((int)-v.OffsetX, (int)-v.OffsetY, (int)-vx, (int)-vy, minX, maxX, minY, maxY);
-            v.PostInvalidateOnAnimation();
-            return true;
-        }
-
-        public override bool OnSingleTapUp(MotionEvent e)
-        {
-            if (v._pages.Count == 0) return false;
-            var c = v.ScreenToContent(e.GetX(), e.GetY());
-            var idx = v.PageIndexAt(c.Y);
-            if (c.Y > v._top[idx] + v._height[idx] || c.X < 0 || c.X > v._contentWidth) return false;
-            var p = v.ContentToPdf(idx, c.X, c.Y);
-            v.PageTapped?.Invoke(idx + 1, new System.Drawing.PointF(p.X, p.Y));
-            return true;
-        }
+            PageNumber = i + 1, Left = left, Bottom = bottom, Width = width, Height = height,
+            PageWidth = info.Width, PageHeight = info.Height, Source = default,
+        }, info, s.Width(), s.Height());
+        return new RectF(s.Left + (float)r.Left, s.Top + (float)r.Top, s.Left + (float)(r.Left + r.Width), s.Top + (float)(r.Top + r.Height));
     }
 
-    // ------------------------------------------------------------------ debug
-
-    internal void DebugSetZoom(float s, float x, float y)
+    private System.Drawing.PointF ToPdf(int i, float cx, float cy)
     {
-        Scale = Math.Clamp(s, MinScale, MaxScale); OffsetX = x; OffsetY = y;
-        ClampOffsets(); RequestRenders(); Invalidate();
+        var s = _slot[i];
+        var (x, y) = PreviewGeometry.FromPreview(cx - s.Left, cy - s.Top, _pages[i], s.Width(), s.Height());
+        return new System.Drawing.PointF(x, y);
+    }
+
+    private PointF FromScreen(float x, float y) => new((x - _ox) / _scale, (y - _oy) / _scale);
+
+    /// <summary>The page under a content point, or -1.</summary>
+    private int HitPage(PointF c)
+    {
+        if (_slot.Length == 0) return -1;
+        var first = PageAt(c.Y);
+        for (var i = first; i < Math.Min(first + _columns, _slot.Length); i++)
+            if (_slot[i].Contains(c.X, c.Y)) return i;
+        return -1;
+    }
+
+    // ------------------------------------------------------------------ debug (adb)
+
+    internal void DebugZoom(float s, float x, float y)
+    {
+        var c = FromScreen(x, y);
+        _scale = Math.Clamp(s, MinScale, MaxScale);
+        _ox = x - c.X * _scale; _oy = y - c.Y * _scale;
+        Clamp(); Moved();
     }
 
     internal string DebugDump()
     {
         var (f, l) = VisibleRange();
-        var ms = _queue?.LastRenderMs;
-        var vis = string.Join(",", Enumerable.Range(f + 1, Math.Max(0, l - f + 1)));
-        var times = ms is null ? "" : string.Join(" ", ms.OrderBy(k => k.Key).Select(k => $"p{k.Key}={k.Value}ms"));
-        return $"zoom={Scale:0.##} off=({OffsetX:0},{OffsetY:0}) current={_current}/{_pages.Count} visible=[{vis}] " +
-               $"cache={(_queue?.CachedBytes ?? 0) / 1048576}MB render: {times}";
+        return $"zoom={_scale:0.##} off=({_ox:0},{_oy:0}) page={_current}/{_pages.Count} visible={f + 1}-{l + 1} grid={_grid} " +
+               $"selection={(_selPage > 0 ? $"p{_selPage} \"{SelectedText().Text}\"" : "none")} pending={_pending.Count} {_queue?.Stats()}";
     }
 }

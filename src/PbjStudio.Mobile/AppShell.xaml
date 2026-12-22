@@ -5,5 +5,5 @@
        xmlns:local="clr-namespace:PbjStudio.Mobile"
        Title="PB&amp;J Studio" FlyoutBehavior="Disabled"
        Shell.BackgroundColor="Black" Shell.ForegroundColor="White" Shell.TitleColor="White">
-    <ShellContent Title="PB&amp;J Studio" ContentTemplate="{DataTemplate local:HomePage}" Route="home" />
+    <ShellContent Title="PB&amp;J Studio" ContentTemplate="{DataTemplate local:HomePage}" Route="home" Shell.NavBarIsVisible="False" />
 </Shell>

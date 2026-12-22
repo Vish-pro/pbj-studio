@@ -27,7 +27,7 @@ public class DebugReceiver : BroadcastReceiver
     {
         var cmd = intent?.GetStringExtra("cmd")?.Trim();
         if (string.IsNullOrEmpty(cmd)) return;
-        if (PdfCanvasView.Current is null || !PdfCanvasView.Current.TryGetTarget(out var view))
+        if (PbjStudio.Mobile.PdfCanvasView.Current is null || !PbjStudio.Mobile.PdfCanvasView.Current.TryGetTarget(out var view))
         {
             Log.Info("PBJVIEW", "no PdfCanvasView attached");
             return;
@@ -50,7 +50,7 @@ public class DebugReceiver : BroadcastReceiver
                     case "zoom":
                         var z = arg.Split(' ', StringSplitOptions.RemoveEmptyEntries);
                         var ci = System.Globalization.CultureInfo.InvariantCulture;
-                        view.DebugSetZoom(float.Parse(z[0], ci), z.Length > 1 ? float.Parse(z[1], ci) : 0, z.Length > 2 ? float.Parse(z[2], ci) : 0);
+                        view.DebugZoom(float.Parse(z[0], ci), z.Length > 1 ? float.Parse(z[1], ci) : 0, z.Length > 2 ? float.Parse(z[2], ci) : 0);
                         break;
                     case "dump":
                         Log.Info("PBJVIEW", view.DebugDump());

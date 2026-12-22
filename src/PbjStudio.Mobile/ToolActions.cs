@@ -1,4 +1,3 @@
-using iText.Kernel.Pdf;
 using KcsPdfSigner.Core.Documents;
 
 namespace PbjStudio.Mobile;
@@ -52,72 +51,17 @@ public sealed class ToolActions
         await SharePdfs("Extracted pages", [output]);
     }
 
-    /// <summary>Moves the selected pages one place up (-1) or down (+1); returns their new numbers.</summary>
-    public async Task<List<int>> MoveSelected(IReadOnlyList<int> pages, int delta)
+    /// <summary>Moves one page so it comes before another (page count + 1 = last).</summary>
+    public Task MovePage(int page, int before)
     {
         var order = Enumerable.Range(1, _pages).ToList();
-        var chosen = pages.OrderBy(p => delta < 0 ? p : -p).ToList();
-        foreach (var page in chosen)
-        {
-            var at = order.IndexOf(page);
-            var to = at + delta;
-            if (to < 0 || to >= order.Count || pages.Contains(order[to])) continue;
-            (order[at], order[to]) = (order[to], order[at]);
-        }
-        var moved = pages.Select(p => order.IndexOf(p) + 1).ToList();
-        if (order.SequenceEqual(Enumerable.Range(1, _pages))) return pages.ToList();
-        await Apply("Moved.", (i, o, p) => PdfPageOps.ReorderPages(i, o, order, p));
-        return moved;
+        order.Remove(page);
+        order.Insert(before > page ? before - 2 : before - 1, page);
+        return Apply($"Page {page} moved.", (i, o, p) => PdfPageOps.ReorderPages(i, o, order, p));
     }
 
     public Task InsertBlankAfter(int page) =>
         Apply("Blank page added.", (i, o, p) => PdfPageOps.InsertBlankPage(i, o, page, p));
-
-    public async Task Rotate()
-    {
-        var pages = await PagesQuestion("Rotate pages");
-        if (pages is null) return;
-        var list = Doc.ParsePages(pages, _pages);
-        var turn = await _owner.DisplayActionSheetAsync("Turn the pages", "Cancel", null, "Right (90)", "Upside down (180)", "Left (270)");
-        var degrees = turn switch { "Right (90)" => 90, "Upside down (180)" => 180, "Left (270)" => 270, _ => 0 };
-        if (degrees == 0) return;
-        await Apply("Pages turned.", (i, o, p) => PdfPageOps.RotatePages(i, o, list, degrees, p));
-    }
-
-    public async Task Delete()
-    {
-        var pages = await Ask.TextAsync(_owner, "Delete pages", "Which pages? For example 2, 4-6.", "Delete");
-        if (string.IsNullOrWhiteSpace(pages)) return;
-        var list = Doc.ParsePages(pages, _pages);
-        if (list.Count >= _pages) throw new InvalidOperationException("A PDF needs at least one page.");
-        await Apply($"{list.Count} page(s) deleted.", (i, o, p) => PdfPageOps.DeletePages(i, o, list, p));
-    }
-
-    public async Task Reorder()
-    {
-        var order = await Ask.TextAsync(_owner, "Move pages", $"Type every page in the new order, for example {string.Join(", ", Enumerable.Range(1, _pages).Reverse().Take(6))}.", "Move");
-        if (string.IsNullOrWhiteSpace(order)) return;
-        var list = Doc.ParsePages(order, _pages);
-        if (list.Count != _pages) throw new FormatException($"Type all {_pages} pages once each.");
-        await Apply("Pages moved.", (i, o, p) => PdfPageOps.ReorderPages(i, o, list, p));
-    }
-
-    public async Task InsertBlank()
-    {
-        var after = await Ask.TextAsync(_owner, "Insert a blank page", $"After which page? 0 puts it first, {_pages} puts it last.", "Insert");
-        if (!int.TryParse(after, out var n) || n < 0 || n > _pages) return;
-        await Apply("Blank page inserted.", (i, o, p) => PdfPageOps.InsertBlankPage(i, o, n, p));
-    }
-
-    public async Task Extract()
-    {
-        var pages = await Ask.TextAsync(_owner, "Extract pages", "Which pages go into the new PDF? For example 1-3, 5.", "Extract");
-        if (string.IsNullOrWhiteSpace(pages)) return;
-        var list = Doc.ParsePages(pages, _pages);
-        var output = Doc.TempFile();
-        await Task.Run(() => PdfPageOps.ExtractPages(_doc.Path, output, list, _doc.Password));
-        await SharePdfs("Extracted pages", [output]);
-    }
 
     public async Task Split()
     {
@@ -169,55 +113,38 @@ public sealed class ToolActions
     }
 
     /// <summary>Highlight, underline or strike out the selected lines of text (one comment per line).</summary>
-    public Task MarkText(int page, IReadOnlyList<TextRegionBox> lines, AnnotationKind kind, string label)
+    public Task MarkText(int page, IReadOnlyList<System.Drawing.RectangleF> lines, AnnotationKind kind, Color color, string label)
     {
-        var specs = lines.Select(l => new AnnotationSpec { Kind = kind, PageNumber = page, Left = l.Left, Bottom = l.Bottom, Width = l.Width, Height = l.Height, Author = "PB&J Studio" }).ToList();
+        var specs = lines.Select(l => new AnnotationSpec { Kind = kind, PageNumber = page, Left = l.X, Bottom = l.Y, Width = l.Width, Height = l.Height, Author = "PB&J Studio", ColorR = color.Red, ColorG = color.Green, ColorB = color.Blue }).ToList();
         return Apply(label, (i, o, p) => PdfAnnotationOps.Add(i, o, specs, p));
     }
 
+    public Task AddInk(int page, IReadOnlyList<System.Drawing.PointF> points, Color color, float width)
+    {
+        var spec = new AnnotationSpec { Kind = AnnotationKind.Ink, PageNumber = page, InkPoints = [points.Select(q => new AnnotationPoint(q.X, q.Y)).ToList()], LineWidth = width, Author = "PB&J Studio", ColorR = color.Red, ColorG = color.Green, ColorB = color.Blue };
+        return Apply("", (i, o, p) => PdfAnnotationOps.Add(i, o, [spec], p));
+    }
+
+    public Task RemoveComment(AnnotationInfo c) =>
+        Apply("Comment deleted.", (i, o, p) => PdfAnnotationOps.Remove(i, o, c.PageNumber, c.IndexOnPage, p));
+
+    public Task Redact(IReadOnlyList<RedactArea> areas) =>
+        Apply("Redacted. The text underneath is gone.", (i, o, p) => PdfContentOps.Redact(i, o, areas, p));
+
     public async Task NoteAt(int page, float left, float bottom, float width, float height, AnnotationKind kind = AnnotationKind.Note)
     {
-        var text = await Ask.TextAsync(_owner, kind == AnnotationKind.Note ? $"Note on page {page}" : $"Box on page {page}", "Comment text (can be empty for a box).", "Add");
+        var text = await Ask.TextAsync(_owner, kind == AnnotationKind.Note ? $"Note on page {page}" : $"Box on page {page}", "Comment text.", "Add");
         if (text is null || (kind == AnnotationKind.Note && text.Length == 0)) return;
         var spec = new AnnotationSpec { Kind = kind, PageNumber = page, Left = left, Bottom = bottom, Width = Math.Max(width, 20), Height = Math.Max(height, 20), Text = text, Author = "PB&J Studio" };
         await Apply(kind == AnnotationKind.Note ? "Note added." : "Box added.", (i, o, p) => PdfAnnotationOps.Add(i, o, [spec], p));
     }
 
-    public async Task AddText(int n = 0)
+    /// <summary>Writes text where the user tapped (the tap is the top-left of the text).</summary>
+    public async Task AddTextAt(int page, float x, float y)
     {
-        if (n == 0)
-        {
-            var page = await Ask.TextAsync(_owner, "Add text", "On which page? (Or tap a page first.)", "Next");
-            if (!int.TryParse(page, out n) || n < 1 || n > _pages) return;
-        }
-        var text = await Ask.TextAsync(_owner, $"Add text on page {n}", "The text to add.", "Next");
+        var text = await Ask.TextAsync(_owner, "Add text", "Type the text to put here.", "Add");
         if (string.IsNullOrWhiteSpace(text)) return;
-        var where = await _owner.DisplayActionSheetAsync("Where on the page?", "Cancel", null, "Top", "Middle", "Bottom");
-        if (where is null or "Cancel") return;
-        var (w, h) = PageSize(n);
-        var y = where switch { "Top" => h - 60, "Middle" => h / 2, _ => 40f };
-        await Apply("Text added.", (i, o, p) => PdfContentOps.AddText(i, o, n, 40, y, text, 12f, p));
-    }
-
-    public async Task AddNote(int n = 0)
-    {
-        if (n == 0)
-        {
-            var page = await Ask.TextAsync(_owner, "Add a note", "On which page? (Or tap a page first.)", "Next");
-            if (!int.TryParse(page, out n) || n < 1 || n > _pages) return;
-        }
-        var text = await Ask.TextAsync(_owner, $"Note on page {n}", "The note text.", "Add");
-        if (string.IsNullOrWhiteSpace(text)) return;
-        var (w, h) = PageSize(n);
-        var spec = new AnnotationSpec { Kind = AnnotationKind.Note, PageNumber = n, Left = w - 60, Bottom = h - 60, Width = 24, Height = 24, Text = text, Author = "PB&J Studio" };
-        await Apply("Note added.", (i, o, p) => PdfAnnotationOps.Add(i, o, [spec], p));
-    }
-
-    public async Task ListComments()
-    {
-        var all = await Task.Run(() => PdfAnnotationOps.List(_doc.Path, _doc.Password));
-        await _owner.DisplayAlertAsync("Comments", all.Count == 0 ? "No comments." :
-            string.Join("\n", all.Take(30).Select(a => $"Page {a.PageNumber}: {a.Kind} {a.Author} {a.Text}".Trim())), "OK");
+        await Apply("Text added.", (i, o, p) => PdfContentOps.AddText(i, o, page, x, y - 10, text, 12f, p));
     }
 
     public async Task FillForms()
@@ -296,15 +223,4 @@ public sealed class ToolActions
         await Task.Run(() => PdfExportOps.ExportText(_doc.Path, output, _doc.Password));
         await SharePdfs("Text", [output], "text/plain");
     }
-
-    private (float Width, float Height) PageSize(int page)
-    {
-        var props = new ReaderProperties();
-        if (_doc.Password is not null) props.SetPassword(System.Text.Encoding.UTF8.GetBytes(_doc.Password));
-        using var pdf = new PdfDocument(new PdfReader(_doc.Path, props));
-        var r = pdf.GetPage(page).GetPageSize();
-        return (r.GetWidth(), r.GetHeight());
-    }
-
-    private static string? NullIfEmpty(string? s) => string.IsNullOrWhiteSpace(s) ? null : s;
 }

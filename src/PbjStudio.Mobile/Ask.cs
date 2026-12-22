@@ -1,17 +1,17 @@
 namespace PbjStudio.Mobile;
 
-/// <summary>Black-and-white text question (password, search). Android's own prompt drew white text on white.</summary>
 /// <summary>A page that can ask inside itself (a box above its bottom bar) instead of opening a new screen.</summary>
 public interface IInlineAsk
 {
-    Task<string?> AskInlineAsync(string title, string message, string accept, bool password);
+    Task<string?> AskInlineAsync(string title, string message, string accept, bool password, bool numeric);
 }
 
+/// <summary>Black-and-white text question. Android's own prompt drew white text on white.</summary>
 public static class Ask
 {
-    public static Task<string?> TextAsync(Page owner, string title, string message, string accept, bool password = false)
+    public static Task<string?> TextAsync(Page owner, string title, string message, string accept, bool password = false, bool numeric = false)
     {
-        if (owner is IInlineAsk inline) return inline.AskInlineAsync(title, message, accept, password);
+        if (owner is IInlineAsk inline) return inline.AskInlineAsync(title, message, accept, password, numeric);
         var done = new TaskCompletionSource<string?>();
         var entry = new Entry
         {

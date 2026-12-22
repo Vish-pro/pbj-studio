@@ -5,6 +5,11 @@ public static class Icons
 {
     public static readonly Dictionary<string, string> All = new()
     {
+        ["More"] = "M7.2,2.5 A0.8,0.8 0 1 1 8.8,2.5 A0.8,0.8 0 1 1 7.2,2.5 Z M7.2,8 A0.8,0.8 0 1 1 8.8,8 A0.8,0.8 0 1 1 7.2,8 Z M7.2,13.5 A0.8,0.8 0 1 1 8.8,13.5 A0.8,0.8 0 1 1 7.2,13.5 Z",
+        ["Back"] = "M14,8 L2.5,8 M7,3.5 L2.5,8 L7,12.5",
+        ["Copy"] = "M5.5,5.5 L14,5.5 L14,14.5 L5.5,14.5 Z M10.5,5.5 L10.5,1.5 L2,1.5 L2,10.5 L5.5,10.5",
+        ["Download"] = "M8,1.5 L8,10 M4.5,6.5 L8,10 L11.5,6.5 M1.5,10.5 L1.5,14.5 L14.5,14.5 L14.5,10.5",
+        ["Moon"] = "M13.5,9.8 A6,6 0 1 1 6.2,2.5 A4.8,4.8 0 0 0 13.5,9.8 Z",
         ["Header"] = "M3,1.5 L13,1.5 L13,14.5 L3,14.5 Z M5,4 L11,4 M5,5.5 L9,5.5",
         ["Footer"] = "M3,1.5 L13,1.5 L13,14.5 L3,14.5 Z M5,12 L11,12 M5,10.5 L9,10.5",
         ["PageNo"] = "M3,1.5 L13,1.5 L13,14.5 L3,14.5 Z M7,10 L7.8,9.5 L7.8,13 M7,13 L8.6,13",
@@ -92,9 +97,12 @@ public static class Icons
         ["Sign"] = "MultiSign",
     };
 
+    public static Microsoft.Maui.Controls.Shapes.Geometry Shape(string key) =>
+        (Microsoft.Maui.Controls.Shapes.Geometry)new Microsoft.Maui.Controls.Shapes.PathGeometryConverter().ConvertFromInvariantString(All[key])!;
+
     public static Microsoft.Maui.Controls.Shapes.Path Make(string key, Color color, double size = 24) => new()
     {
-        Data = (Microsoft.Maui.Controls.Shapes.Geometry)new Microsoft.Maui.Controls.Shapes.PathGeometryConverter().ConvertFromInvariantString(All[key])!,
+        Data = Shape(key),
         Stroke = color, StrokeThickness = 1.3, Aspect = Stretch.Uniform, WidthRequest = size, HeightRequest = size,
         HorizontalOptions = LayoutOptions.Center,
         StrokeLineJoin = Microsoft.Maui.Controls.Shapes.PenLineJoin.Round, StrokeLineCap = Microsoft.Maui.Controls.Shapes.PenLineCap.Round,

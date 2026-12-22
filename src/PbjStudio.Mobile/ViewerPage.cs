@@ -1,600 +1,713 @@
-using KcsPdfSigner.Core;
+using System.Drawing;
 using KcsPdfSigner.Core.Documents;
+using PbjStudio.Mobile.Controls;
+using Color = Microsoft.Maui.Graphics.Color;
+using PointF = System.Drawing.PointF;
 
 namespace PbjStudio.Mobile;
 
 /// <summary>
-/// The open PDF: tools panel on the left, pages in the middle, the chosen tool's buttons along the bottom.
-/// Tap pages to select them; every change is redrawn at once (Undo / Redo on the bottom bar).
+/// The open PDF. The pages fill the screen; a tap hides or shows the bars. The three dots open the tools
+/// panel on the right; picking a tool closes it and shows that tool's buttons along the bottom.
+/// Holding a word selects it, in any reading mode.
 /// </summary>
 public sealed class ViewerPage : ContentPage, IInlineAsk
 {
-    private static readonly Color Dim = Color.FromRgba(255, 255, 255, 60);
+    private static readonly (string Name, Color Color)[] Colours =
+    [
+        ("Yellow", Color.FromRgb(255, 221, 0)), ("Green", Color.FromRgb(110, 230, 110)), ("Blue", Color.FromRgb(110, 190, 255)),
+        ("Pink", Color.FromRgb(255, 140, 190)), ("Red", Color.FromRgb(225, 30, 30)),
+    ];
+    private static readonly Color InkBlue = Color.FromRgb(20, 60, 200);
 
     private readonly Doc _doc;
     private readonly ToolActions _act;
-    private readonly VerticalStackLayout _pages = new() { Spacing = 10, Padding = new Thickness(8) };
-    private readonly ScrollView _scroll;
-    private readonly Label _status = new() { TextColor = Colors.White, FontSize = 14, Padding = new Thickness(10, 6), BackgroundColor = Color.FromRgb(0x14, 0x14, 0x14), LineBreakMode = LineBreakMode.TailTruncation };
-    private readonly HorizontalStackLayout _bar = new() { Spacing = 6, Padding = new Thickness(6) };
-    private ScrollView _railScroll = null!;
-    private ScrollView _barScroll = null!;
-    private readonly VerticalStackLayout _rail = new() { Spacing = 4, Padding = new Thickness(4) };
-    private readonly List<Border> _pageViews = [];
+    private readonly PdfCanvas _canvas = new() { TopInset = 56 };
+
+    // top
+    private readonly Grid _top = new() { HeightRequest = 56, VerticalOptions = LayoutOptions.Start, BackgroundColor = Ui.Panel, Padding = new Thickness(2, 4) };
+    private readonly Label _pageBox = new() { Text = "–", TextColor = Colors.White, FontSize = 13 };
+    private readonly ContentView _undo, _redo;
+    private readonly Grid _searchBar = new() { HeightRequest = 56, VerticalOptions = LayoutOptions.Start, BackgroundColor = Ui.Panel, Padding = new Thickness(2, 4), IsVisible = false };
+    private readonly Entry _searchText = new() { TextColor = Colors.White, PlaceholderColor = Ui.Soft, Placeholder = "Find in this PDF", FontSize = 16, ReturnType = ReturnType.Search, BackgroundColor = Colors.Transparent };
+    private readonly Label _searchCount = new() { TextColor = Ui.Soft, FontSize = 13, VerticalOptions = LayoutOptions.Center };
+
+    // right
+    private readonly BoxView _shade = new() { Color = Colors.Black, Opacity = 0, IsVisible = false };
+    private readonly ScrollView _panel;
+    private readonly Dictionary<string, Border> _toolTiles = [];
+    private Border _nightTile = null!;
+
+    // bottom
+    private readonly VerticalStackLayout _bottom = new() { VerticalOptions = LayoutOptions.End };
+    private readonly Border _toast;
+    private readonly Label _toastText = new() { TextColor = Colors.White, FontSize = 14, HorizontalTextAlignment = TextAlignment.Center };
+    private readonly Border _askBox = new() { IsVisible = false, BackgroundColor = Ui.Raised, StrokeThickness = 0, Padding = 16, Margin = 8, StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 16 } };
+    private readonly Grid _bar = new() { BackgroundColor = Ui.Panel, IsVisible = false, ColumnDefinitions = [new(GridLength.Auto), new(GridLength.Star)] };
+    private readonly ScrollView _barScroll;
+    private readonly HorizontalStackLayout _barItems = new() { Spacing = 2, Padding = new Thickness(4, 4) };
+    private readonly ActivityIndicator _working = new() { Color = Colors.White, WidthRequest = 36, HeightRequest = 36, HorizontalOptions = LayoutOptions.Center, VerticalOptions = LayoutOptions.Center, InputTransparent = true };
+
+    private string _tool = "View", _armed = "";
+    private readonly Dictionary<string, Border> _armTiles = [];
+    private int _pageCount, _colour, _toastToken, _jobs;
+    private bool _loaded, _barsHidden, _asking;
     private readonly SortedSet<int> _selected = [];
-    private string _tool = "View";
-    private readonly List<PdfPageInfo> _pageInfo = [];
-    private readonly List<Image> _images = [];
-    private readonly List<AbsoluteLayout> _overlays = [];
-    private bool _selectMode;
-    private (int Page, double X, double Y)? _dragStart;
-    private BoxView? _dragBox;
-    private (int Page, float Left, float Bottom, float Width, float Height, TextSelection? Text)? _sel;
-    // inline question box
-    private readonly Border _askBox = new() { IsVisible = false, BackgroundColor = Color.FromRgb(0x22, 0x22, 0x22), Stroke = Colors.White, StrokeThickness = 1, Padding = 10 };
-    private int _pageCount;
-    private bool _loaded, _busy;
+    private (int Page, IReadOnlyList<RectangleF> Boxes, string Text)? _text;
+    private readonly List<RedactArea> _redact = [];
+    private List<SearchHit> _hits = [];
+    private int _hit;
+    private int? _savingMark; // drawn on screen already, now being written to the file
+    private List<AnnotationInfo> _comments = [];
+    private Task _line = Task.CompletedTask; // changes to the PDF run one after another
 
     public ViewerPage(string path)
     {
         _doc = new Doc(path);
-        _act = new ToolActions(this, _doc, () => _pageCount, async msg => { await RenderAsync(); Say(msg); });
+        _act = new ToolActions(this, _doc, () => _pageCount, ChangedAsync);
         Title = Path.GetFileName(path);
         BackgroundColor = Colors.Black;
-        _scroll = new ScrollView { Content = _pages };
+        SafeAreaEdges = SafeAreaEdges.All;
+        Shell.SetNavBarIsVisible(this, false);
 
-        foreach (var name in new[] { "View", "Organize", "Edit", "Comment", "Forms", "Redact", "Protect", "Export", "Sign" })
+        _undo = Ui.IconButton("Undo", "Undo", () => Step(true));
+        _redo = Ui.IconButton("Redo", "Redo", () => Step(false));
+        BuildTop();
+        BuildSearch();
+        _panel = BuildPanel();
+        _toast = new Border
         {
-            var b = RailButton(name);
-            _rail.Children.Add(b);
-        }
-
-        var grid = new Grid
-        {
-            ColumnDefinitions = [new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto)],
-            RowDefinitions = [new RowDefinition(GridLength.Star), new RowDefinition(GridLength.Auto), new RowDefinition(GridLength.Auto), new RowDefinition(GridLength.Auto)],
-            BackgroundColor = Colors.Black,
+            Content = _toastText, BackgroundColor = Ui.Raised, StrokeThickness = 0, Padding = new Thickness(16, 9), Margin = new Thickness(16, 8),
+            HorizontalOptions = LayoutOptions.Center, IsVisible = false, InputTransparent = true,
+            StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 18 },
         };
-        _railScroll = new ScrollView { Content = _rail, WidthRequest = 76, IsVisible = false, BackgroundColor = Color.FromRgb(0x14, 0x14, 0x14) };
-        grid.Add(_railScroll, 1, 0); Grid.SetRowSpan(_railScroll, 4);
-        grid.Add(_scroll, 0, 0);
-        grid.Add(_askBox, 0, 1);
-        grid.Add(_status, 0, 2);
-        var barScroll = _barScroll = new ScrollView { IsVisible = false, Orientation = ScrollOrientation.Horizontal, Content = _bar, BackgroundColor = Color.FromRgb(0x14, 0x14, 0x14) };
-        grid.Add(barScroll, 0, 3);
-        Content = grid;
+        _barScroll = new ScrollView { Orientation = ScrollOrientation.Horizontal, HorizontalScrollBarVisibility = ScrollBarVisibility.Never, Content = _barItems };
+        _bar.Add(_barScroll, 1);
+        _bottom.Children.Add(_toast); _bottom.Children.Add(_askBox); _bottom.Children.Add(_bar);
+        _bar.SizeChanged += (_, _) => SetInsets();
+        _bar.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(IsVisible)) SetInsets(); };
+        _shade.OnTap(() => ShowPanel(false));
 
-        Shell.SetTitleView(this, BuildTitleBar());
-        _scroll.Scrolled += (_, _) => UpdatePageBox();
-        ShowTool("View");
+        Content = new Grid { Children = { _canvas, _top, _searchBar, _working, _bottom, _shade, _panel } };
+
+        _canvas.CurrentPageChanged += p => _pageBox.Text = $"{p}/{Math.Max(_pageCount, 1)}";
+        _canvas.PageTapped += OnTapped;
+        _canvas.PageHeld += OnHeld;
+        _canvas.TextSelected += OnText;
+        _canvas.AreaDrawn += OnArea;
+        _canvas.InkDrawn += OnInk;
+        _canvas.PageDragged += (from, before) => Do(async () => { _selected.Clear(); await _act.MovePage(from, before); ShowPages(); });
+        _canvas.LoadFailed += async m => { _working.IsRunning = false; await DisplayAlertAsync("Could not show the PDF", m, "OK"); };
+        UpdateUndo();
     }
 
-    // ---------- left panel ----------
-
-    private View RailButton(string name)
-    {
-        var icon = Icons.Make(Icons.ToolIcon[name], Colors.White, 26);
-        var label = new Label { Text = name == "Sign" ? "Sign (DSC)" : name, TextColor = Colors.White, FontSize = 11, HorizontalTextAlignment = TextAlignment.Center };
-        var box = new Border
-        {
-            Content = new VerticalStackLayout { Spacing = 3, Children = { icon, label } },
-            Padding = new Thickness(2, 8), Stroke = Colors.Transparent, BackgroundColor = Colors.Black,
-            Opacity = name == "Sign" ? 0.4 : 1, ClassId = name,
-        };
-        var tap = new TapGestureRecognizer();
-        tap.Tapped += async (_, _) =>
-        {
-            if (name == "Sign") { await HomePage.ShowDscMessage(this); return; }
-            ShowTool(name);
-            _railScroll.IsVisible = false;
-            _barScroll.IsVisible = true;
-        };
-        box.GestureRecognizers.Add(tap);
-        return box;
-    }
-
-    private void ShowTool(string tool)
-    {
-        _tool = tool;
-        foreach (var box in _rail.Children.OfType<Border>())
-        {
-            var on = box.ClassId == tool;
-            box.BackgroundColor = on ? Colors.White : Colors.Black;
-            var stack = (VerticalStackLayout)box.Content!;
-            ((Microsoft.Maui.Controls.Shapes.Path)stack.Children[0]).Stroke = on ? Colors.Black : Colors.White;
-            ((Label)stack.Children[1]).TextColor = on ? Colors.Black : Colors.White;
-        }
-        if (tool != "Organize") _selected.Clear();
-        SetSelectMode(false);
-        ClearTextSelection();
-        UpdateSelectionLook();
-        _bar.Children.Clear();
-        switch (tool)
-        {
-            case "View":
-                Bar("Undo", "Undo", Undo); Bar("Redo", "Redo", Redo); Bar("Search", "Search", SearchAsync); Bar("Share", "Share", ShareAsync); Bar("Info", "Info", InfoAsync);
-                Say("Tap Tools at the top for the tools panel.");
-                break;
-            case "Organize":
-                Bar("All", "SelectAll", () => { for (var p = 1; p <= _pageCount; p++) _selected.Add(p); UpdateSelectionLook(); return Task.CompletedTask; });
-                Bar("Clear", "Close", () => { _selected.Clear(); UpdateSelectionLook(); return Task.CompletedTask; });
-                Bar("90°", "RotateCw", () => OnSelected(p => _act.RotateSelected(p, 90)));
-                Bar("90°", "RotateCcw", () => OnSelected(p => _act.RotateSelected(p, 270)));
-                Bar("180°", "Rotate180", () => OnSelected(p => _act.RotateSelected(p, 180)));
-                Bar("Up", "PageUp", () => Move(-1));
-                Bar("Down", "PageDown", () => Move(+1));
-                Bar("Delete", "Trash", () => OnSelected(async p => { await _act.DeleteSelected(p); _selected.Clear(); UpdateSelectionLook(); }));
-                Bar("Blank", "Blank", () => OnSelected(p => _act.InsertBlankAfter(p.Max())));
-                Bar("Extract", "Export", () => OnSelected(p => _act.ExtractSelected(p)));
-                Bar("Split", "Split", _act.Split);
-                Bar("Add PDF", "Combine", _act.AddPdf);
-                Bar("Undo", "Undo", Undo);
-                Say("Tap pages to select them, then use the buttons below.");
-                break;
-            case "Edit":
-                Bar("Watermark", "Watermark", _act.Watermark); Bar("Header", "Header", _act.Header); Bar("Footer", "Footer", _act.Footer); Bar("Page no.", "PageNo", _act.PageNumbers); Bar("Text", "Text", () => _act.AddText(_selected.FirstOrDefault())); Bar("Undo", "Undo", Undo);
-                Say("Tap a page, then Text to write on it. Watermark and Header apply to all pages.");
-                break;
-            case "Comment":
-                Bar("Select", "Select", () => { SetSelectMode(!_selectMode); return Task.CompletedTask; });
-                Bar("Highlight", "Highlight", () => Mark(KcsPdfSigner.Core.Documents.AnnotationKind.Highlight, "Highlighted."));
-                Bar("Underline", "Underline", () => Mark(KcsPdfSigner.Core.Documents.AnnotationKind.Underline, "Underlined."));
-                Bar("Strike", "Strike", () => Mark(KcsPdfSigner.Core.Documents.AnnotationKind.StrikeOut, "Struck out."));
-                Bar("Note", "Comment", () => NoteOrBox(KcsPdfSigner.Core.Documents.AnnotationKind.Note));
-                Bar("Box", "Box", () => NoteOrBox(KcsPdfSigner.Core.Documents.AnnotationKind.Rectangle));
-                Bar("List", "Thumbnails", _act.ListComments);
-                Bar("Flatten", "Flatten", () => _act.Apply("Comments flattened.", (i, o, p) => PdfAnnotationOps.Flatten(i, o, p)));
-                Bar("Undo", "Undo", Undo);
-                SetSelectMode(true);
-                break;
-            case "Forms":
-                Bar("Fill", "Form", _act.FillForms);
-                Bar("Flatten", "Flatten", () => _act.Apply("Form flattened.", (i, o, p) => PdfFormOps.Flatten(i, o, p))); Bar("Undo", "Undo", Undo);
-                Say("Forms: pick an action below.");
-                break;
-            case "Redact":
-                Bar("Select", "Select", () => { SetSelectMode(!_selectMode); return Task.CompletedTask; });
-                Bar("Redact area", "Redact", RedactSelection);
-                Bar("Redact words", "Search", _act.RedactWords); Bar("Undo", "Undo", Undo);
-                SetSelectMode(true);
-                break;
-            case "Protect":
-                Bar("Lock", "Lock", _act.AddPassword); Bar("Unlock", "Shield", _act.RemovePassword); Bar("Hidden", "Info", _act.HiddenInfo); Bar("Undo", "Undo", Undo);
-                Say("Protect: pick an action below.");
-                break;
-            case "Export":
-                Bar("JPG", "Image", _act.ExportImages); Bar("TXT", "Text", _act.ExportText);
-                Bar("Smaller", "Save", () => _act.Apply("Optimised.", (i, o, p) => PdfExportOps.Optimize(i, o, p))); Bar("Share", "Share", ShareAsync);
-                Say("Export: pick an action below.");
-                break;
-        }
-    }
-
-    private void Bar(string text, string icon, Func<Task> action)
-    {
-        var b = new Border
-        {
-            Content = new VerticalStackLayout { Spacing = 2, Children = { Icons.Make(icon, Colors.White, 24), new Label { Text = text, TextColor = Colors.White, FontSize = 10, HorizontalTextAlignment = TextAlignment.Center } } },
-            Padding = new Thickness(8, 6), MinimumWidthRequest = 52, Stroke = Colors.Transparent, BackgroundColor = Colors.Transparent,
-        };
-        var tap = new TapGestureRecognizer();
-        b.GestureRecognizers.Add(tap);
-        tap.Tapped += async (_, _) =>
-        {
-            if (_busy) return;
-            _busy = true;
-            try { await action(); }
-            catch (Exception ex) { await DisplayAlertAsync(text, ex.Message, "OK"); }
-            finally { _busy = false; }
-        };
-        _bar.Children.Add(b);
-    }
-
-    private async Task OnSelected(Func<IReadOnlyList<int>, Task> action)
-    {
-        if (_selected.Count == 0) { Say("Select pages first: tap them."); return; }
-        await action(_selected.ToList());
-    }
-
-    private async Task Move(int delta)
-    {
-        if (_selected.Count == 0) { Say("Select pages first: tap them."); return; }
-        var moved = await _act.MoveSelected(_selected.ToList(), delta);
-        _selected.Clear();
-        foreach (var p in moved) _selected.Add(p);
-        UpdateSelectionLook();
-    }
-
-    private Task Undo()
-    {
-        if (!_doc.CanUndo) { Say("Nothing to undo."); return Task.CompletedTask; }
-        _doc.Undo(); _selected.Clear();
-        return RenderAsync().ContinueWith(_ => MainThread.BeginInvokeOnMainThread(() => Say("Undone.")));
-    }
-
-    private Task Redo()
-    {
-        if (!_doc.CanRedo) { Say("Nothing to redo."); return Task.CompletedTask; }
-        _doc.Redo(); _selected.Clear();
-        return RenderAsync().ContinueWith(_ => MainThread.BeginInvokeOnMainThread(() => Say("Redone.")));
-    }
-
-    private void Say(string text) => _status.Text = $"{_pageCount} page(s) · {text}";
-
-    // ---------- pages ----------
+    // ------------------------------------------------------------------ opening and changing
 
     protected override async void OnAppearing()
     {
         base.OnAppearing();
-#if ANDROID
-        MainActivity.PinchHook = FeedPinch;
-#endif
         if (_loaded) return;
         _loaded = true;
-        if (PdfInfoReader.NeedsPassword(_doc.Path))
+        try
         {
-            _doc.Password = await Ask.TextAsync(this, "Password", "This PDF is protected. Type its password.", "Open", password: true);
-            if (_doc.Password is null) { await Navigation.PopAsync(); return; }
+            var ask = "Type the password to open it.";
+            while (await Task.Run(() => PdfInfoReader.NeedsPassword(_doc.Path)))
+            {
+                var pw = await Ask.TextAsync(this, "Protected PDF", ask, "Open", password: true);
+                if (pw is null) { await Navigation.PopAsync(); return; }
+                _doc.Password = pw;
+                try { await Task.Run(() => PdfInfoReader.Read(_doc.Path, pw)); break; }
+                catch { ask = "That password is not right. Try again."; }
+            }
+            _working.IsRunning = true;
+            await ReadFactsAsync();
+            _canvas.Load(_doc.Path, _doc.Password);
+            _working.IsRunning = false;
         }
-        await RenderAsync();
-    }
-
-    // ---------- pinch to zoom ----------
-    private double _zoom = 1, _pinchStart = 1;
-    private int _dpi = 96;
-
-    private async void OnPinch(object? sender, PinchGestureUpdatedEventArgs e)
-    {
-        if (_selectMode) return;
-        switch (e.Status)
+        catch (Exception ex)
         {
-            case GestureStatus.Started:
-                _pinchStart = _zoom;
-                break;
-            case GestureStatus.Running:
-                _zoom = Math.Clamp(_zoom * e.Scale, 1, 4);
-                ApplyZoom();
-                break;
-            case GestureStatus.Completed:
-                ApplyZoom();
-                ClearTextSelection();
-                var want = _zoom > 2.2 ? 240 : _zoom > 1.3 ? 160 : 96;
-                if (want != _dpi) { _dpi = want; await RenderAsync(); }
-                Say(_zoom > 1.01 ? $"Zoom {_zoom * 100:0}% (pinch in to go back)" : "Ready.");
-                break;
+            _working.IsRunning = false;
+            await DisplayAlertAsync("Could not open the PDF", ex.Message, "OK");
+            await Navigation.PopAsync();
         }
     }
 
-#if ANDROID
-    private Android.Views.ScaleGestureDetector? _detector;
-    private bool FeedPinch(Android.Views.MotionEvent ev)
+    private async Task ReadFactsAsync()
     {
-        if (_selectMode) return false;
-        _detector ??= new Android.Views.ScaleGestureDetector(Platform.CurrentActivity!, new PinchListener(this));
-        _detector.OnTouchEvent(ev);
-        return ev.PointerCount > 1 || _detector.IsInProgress;
+        _pageCount = await Task.Run(() => PdfInfoReader.Read(_doc.Path, _doc.Password).PageCount);
+        _ = Task.Run(() =>
+        {
+            try { var all = PdfAnnotationOps.List(_doc.Path, _doc.Password); MainThread.BeginInvokeOnMainThread(() => _comments = all); }
+            catch { /* the list is only for tapping a comment */ }
+        });
     }
 
-    protected override void OnDisappearing() { base.OnDisappearing(); MainActivity.PinchHook = null; }
-
-    private double _live = 1, _fx, _fy;
-
-    private sealed class PinchListener(ViewerPage page) : Android.Views.ScaleGestureDetector.SimpleOnScaleGestureListener
+    private async Task ChangedAsync(string message)
     {
-        public override bool OnScaleBegin(Android.Views.ScaleGestureDetector? d)
-        {
-            if (d is null || page._selectMode) return false;
-            var density = page.Handler?.MauiContext?.Context?.Resources?.DisplayMetrics?.Density ?? 1f;
-            var loc = new int[2];
-            (page._scroll.Handler?.PlatformView as Android.Views.View)?.GetLocationOnScreen(loc);
-            page._fx = (d.FocusX - loc[0]) / density;
-            page._fy = (d.FocusY - loc[1]) / density;
-            page._live = 1;
-            var w = Math.Max(1, page._pages.Width); var h = Math.Max(1, page._pages.Height);
-            page._pages.AnchorX = Math.Clamp((page._scroll.ScrollX + page._fx) / w, 0, 1);
-            page._pages.AnchorY = Math.Clamp((page._scroll.ScrollY + page._fy) / h, 0, 1);
-            return true;
-        }
-        public override bool OnScale(Android.Views.ScaleGestureDetector? d)
-        {
-            if (d is null) return false;
-            page._live = Math.Clamp(page._live * d.ScaleFactor, 1 / page._zoom, 4 / page._zoom);
-            page._pages.Scale = page._live; // cheap visual zoom while fingers move
-            return true;
-        }
-        public override async void OnScaleEnd(Android.Views.ScaleGestureDetector? d)
-        {
-            var old = page._zoom;
-            page._zoom = Math.Clamp(old * page._live, 1, 4);
-            var k = page._zoom / old;
-            var tx = (page._scroll.ScrollX + page._fx) * k - page._fx;
-            var ty = (page._scroll.ScrollY + page._fy) * k - page._fy;
-            page._pages.Scale = 1;
-            page.ApplyZoom();
-            await Task.Delay(30);
-            await page._scroll.ScrollToAsync(Math.Max(0, tx), Math.Max(0, ty), false);
-            page.OnPinch(null, new PinchGestureUpdatedEventArgs(GestureStatus.Completed));
-        }
-    }
-#endif
-
-    private readonly Label _pageBox = new() { Text = "1/1", TextColor = Colors.White, FontSize = 14, VerticalOptions = LayoutOptions.Center };
-
-    private View BuildTitleBar()
-    {
-        var title = new Label { Text = Title, TextColor = Colors.White, FontSize = 16, LineBreakMode = LineBreakMode.TailTruncation, VerticalOptions = LayoutOptions.Center };
-        var box = new Border { Content = _pageBox, Stroke = Colors.White, StrokeThickness = 1, Padding = new Thickness(8, 3), VerticalOptions = LayoutOptions.Center, StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 4 } };
-        var boxTap = new TapGestureRecognizer();
-        boxTap.Tapped += async (_, _) => await GoToPageAsync();
-        box.GestureRecognizers.Add(boxTap);
-        var search = new ContentView { Content = Icons.Make("Search", Colors.White, 22), Padding = new Thickness(10, 0), VerticalOptions = LayoutOptions.Center };
-        var searchTap = new TapGestureRecognizer();
-        searchTap.Tapped += async (_, _) => await SearchAsync();
-        search.GestureRecognizers.Add(searchTap);
-        var dots = new Label { Text = "⋮", TextColor = Colors.White, FontSize = 26, Padding = new Thickness(12, 0, 8, 0), VerticalOptions = LayoutOptions.Center };
-        var dotsTap = new TapGestureRecognizer();
-        dotsTap.Tapped += (_, _) =>
-        {
-            _railScroll.IsVisible = !_railScroll.IsVisible;
-            if (_railScroll.IsVisible) _barScroll.IsVisible = false;
-        };
-        dots.GestureRecognizers.Add(dotsTap);
-        var g = new Grid { ColumnDefinitions = [new(GridLength.Star), new(GridLength.Auto), new(GridLength.Auto), new(GridLength.Auto)], ColumnSpacing = 4 };
-        g.Add(title, 0); g.Add(box, 1); g.Add(search, 2); g.Add(dots, 3);
-        return g;
+        await ReadFactsAsync();
+        if (_savingMark is { } id) { _canvas.EndPending(id, true); _savingMark = null; }
+        _canvas.Reload(_doc.Password);
+        CloseSearch();
+        UpdateUndo();
+        if (message.Length > 0) Say(message);
     }
 
-    private void UpdatePageBox()
+    /// <summary>Runs one job after the ones before it, with a spinner if it takes a moment.</summary>
+    private Task Do(Func<Task> job)
     {
-        if (_pageViews.Count == 0) { _pageBox.Text = $"1/{Math.Max(1, _pageCount)}"; return; }
-        var mid = _scroll.ScrollY + _scroll.Height / 3;
-        var current = 1;
-        for (var i = 0; i < _pageViews.Count; i++) if (_pageViews[i].Y <= mid) current = i + 1;
-        _pageBox.Text = $"{current}/{_pageCount}";
+        return _line = Next(_line);
+        async Task Next(Task before)
+        {
+            await before;
+            _jobs++;
+            _ = SpinAsync(_jobs);
+            try { await job(); }
+            catch (Exception ex) { await DisplayAlertAsync("That did not work", ex.Message, "OK"); }
+            finally { _jobs++; _working.IsRunning = false; }
+        }
+        async Task SpinAsync(int mine) { await Task.Delay(500); if (_jobs == mine && !_asking) _working.IsRunning = true; }
+    }
+
+    /// <summary>Shows a mark at once, saves it, and keeps it on screen until the page is redrawn.</summary>
+    private Task DoMark(PdfMark mark, Func<Task> save)
+    {
+        var id = _canvas.BeginPending(mark);
+        return Do(async () =>
+        {
+            _savingMark = id;
+            try { await save(); }
+            catch { _savingMark = null; _canvas.EndPending(id, false); throw; }
+        });
+    }
+
+    private Task Step(bool back)
+    {
+        if (back ? !_doc.CanUndo : !_doc.CanRedo) return Task.CompletedTask;
+        return Do(async () =>
+        {
+            if (back) _doc.Undo(); else _doc.Redo();
+            _selected.Clear(); ShowPages();
+            await ChangedAsync(back ? "Undone." : "Done again.");
+        });
+    }
+
+    private void UpdateUndo() { _undo.IsVisible = _doc.CanUndo; _redo.IsVisible = _doc.CanRedo; }
+
+    private async void Say(string text)
+    {
+        var mine = ++_toastToken;
+        _toastText.Text = text; _toast.Opacity = 1; _toast.IsVisible = text.Length > 0;
+        await Task.Delay(1800 + text.Length * 45);
+        if (mine != _toastToken) return;
+        await _toast.FadeToAsync(0, 250);
+        if (mine == _toastToken) _toast.IsVisible = false;
+    }
+
+    // ------------------------------------------------------------------ top bar and search
+
+    private void BuildTop()
+    {
+        var box = new Border { Content = _pageBox, Stroke = Color.FromRgb(0x70, 0x70, 0x70), StrokeThickness = 1, Padding = new Thickness(9, 5), VerticalOptions = LayoutOptions.Center, StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 8 } };
+        SemanticProperties.SetDescription(box, "Go to page");
+        box.OnTap(GoToPageAsync);
+        var title = new Label { Text = Path.GetFileNameWithoutExtension(_doc.Path), TextColor = Colors.White, FontSize = 16, LineBreakMode = LineBreakMode.TailTruncation, VerticalOptions = LayoutOptions.Center };
+        View[] items = [Ui.IconButton("Back", "Back", LeaveAsync), title, _undo, _redo, box, Ui.IconButton("Search", "Find", OpenSearch), Ui.IconButton("More", "Tools", () => ShowPanel(true))];
+        for (var i = 0; i < items.Length; i++)
+        {
+            _top.ColumnDefinitions.Add(new ColumnDefinition(i == 1 ? GridLength.Star : GridLength.Auto));
+            _top.Add(items[i], i);
+        }
     }
 
     private async Task GoToPageAsync()
     {
-        var text = await Ask.TextAsync(this, "Go to page", $"Page number (1 to {_pageCount})", "Go");
-        if (int.TryParse(text, out var n) && n >= 1 && n <= _pageViews.Count)
-            await _scroll.ScrollToAsync(_pageViews[n - 1], ScrollToPosition.Start, true);
+        if (_pageCount == 0) return;
+        var text = await Ask.TextAsync(this, "Go to page", $"1 to {_pageCount}", "Go", numeric: true);
+        if (int.TryParse(text, out var n)) _canvas.GoToPage(Math.Clamp(n, 1, _pageCount));
     }
 
-    private void ApplyZoom()
+    private void BuildSearch()
     {
-        var w = _scroll.Width;
-        if (w <= 0) return;
-        _pages.WidthRequest = _zoom > 1.01 ? w * _zoom : -1;
-        if (!_selectMode) _scroll.Orientation = _zoom > 1.01 ? ScrollOrientation.Both : ScrollOrientation.Vertical;
+        View[] items = [Ui.IconButton("Back", "Close search", () => { CloseSearch(); return Task.CompletedTask; }), _searchText, _searchCount,
+            Ui.IconButton("PageUp", "Previous", () => ShowHit(-1)), Ui.IconButton("PageDown", "Next", () => ShowHit(+1))];
+        for (var i = 0; i < items.Length; i++)
+        {
+            _searchBar.ColumnDefinitions.Add(new ColumnDefinition(i == 1 ? GridLength.Star : GridLength.Auto));
+            _searchBar.Add(items[i], i);
+        }
+        _searchText.Completed += async (_, _) => await FindAsync();
     }
 
-    private async Task RenderAsync()
+    private Task OpenSearch()
     {
-        var keepY = _scroll.ScrollY;
+        if (_pageCount == 0) return Task.CompletedTask;
+        if (_tool == "Organize") ShowTool("View");
+        _searchBar.IsVisible = true;
+        Dispatcher.Dispatch(() => _searchText.Focus());
+        return Task.CompletedTask;
+    }
+
+    private void CloseSearch()
+    {
+        if (!_searchBar.IsVisible) return;
+        _searchBar.IsVisible = false;
+        _searchText.Unfocus(); Ui.HideKeyboard();
+        _hits = []; _searchCount.Text = "";
+        _canvas.SearchHits = []; _canvas.CurrentHit = -1;
+    }
+
+    private async Task FindAsync()
+    {
+        var text = _searchText.Text?.Trim();
+        if (string.IsNullOrEmpty(text)) return;
+        _searchText.Unfocus(); Ui.HideKeyboard();
+        _searchCount.Text = "…";
+        try { _hits = await Task.Run(() => PdfTextSearch.Search(_doc.Path, text, password: _doc.Password)); }
+        catch (Exception ex) { _hits = []; await DisplayAlertAsync("Find", ex.Message, "OK"); }
+        _canvas.SearchHits = _hits.Select(h => new PdfHit(h.PageNumber, h.Left, h.Bottom, h.Width, h.Height)).ToList();
+        if (_hits.Count == 0) { _searchCount.Text = "0"; Say($"\"{text}\" is not in this PDF."); return; }
+        _hit = Math.Max(0, _hits.FindIndex(h => h.PageNumber >= _canvas.CurrentPage));
+        await ShowHit(0);
+    }
+
+    private Task ShowHit(int step)
+    {
+        if (_hits.Count == 0) return FindAsync();
+        _hit = (_hit + step + _hits.Count) % _hits.Count;
+        _searchCount.Text = $"{_hit + 1}/{_hits.Count}";
+        _canvas.CurrentHit = _hit;
+        _canvas.ShowHit(_canvas.SearchHits[_hit]);
+        return Task.CompletedTask;
+    }
+
+    // ------------------------------------------------------------------ tools panel (right)
+
+    private ScrollView BuildPanel()
+    {
+        var grid = new Grid { ColumnDefinitions = [new(), new()], ColumnSpacing = 6, RowSpacing = 6, Padding = new Thickness(12, 16) };
+        var n = 0;
+        void Add(Border tile) { if (n / 2 >= grid.RowDefinitions.Count) grid.RowDefinitions.Add(new RowDefinition(GridLength.Auto)); grid.Add(tile, n % 2, n / 2); n++; }
+        foreach (var name in new[] { "View", "Organize", "Comment", "Edit", "Forms", "Redact", "Protect", "Export" })
+        {
+            var tile = Ui.Tile(name, Icons.ToolIcon[name], async () => { await ShowPanel(false); ShowTool(name); }, 92);
+            _toolTiles[name] = tile;
+            Add(tile);
+        }
+        Add(Ui.Tile("Save copy", "Download", async () => { await ShowPanel(false); await SaveAsync(); }, 92));
+        Add(Ui.Tile("Share", "Share", async () => { await ShowPanel(false); await ShareAsync(); }, 92));
+        _nightTile = Ui.Tile("Night", "Moon", async () => { _canvas.Night = !_canvas.Night; Ui.SetOn(_nightTile, _canvas.Night); await ShowPanel(false); }, 92);
+        Add(_nightTile);
+        Add(Ui.Tile("Details", "Info", async () => { await ShowPanel(false); await InfoAsync(); }, 92));
+        var sign = Ui.Tile("Sign (DSC)", "MultiSign", () => HomePage.ShowDscMessage(this), 92);
+        sign.Opacity = .4;
+        Add(sign);
+        return new ScrollView { Content = grid, WidthRequest = 222, HorizontalOptions = LayoutOptions.End, BackgroundColor = Ui.Panel, IsVisible = false, TranslationX = 222 };
+    }
+
+    private async Task ShowPanel(bool show)
+    {
+        if (show == _panel.IsVisible || (show && _pageCount == 0)) return;
+        if (show)
+        {
+            foreach (var (name, tile) in _toolTiles) Ui.SetOn(tile, name == _tool);
+            _bar.IsVisible = false;
+            _panel.IsVisible = _shade.IsVisible = true;
+            await Task.WhenAll(_panel.TranslateToAsync(0, 0, 180, Easing.CubicOut), _shade.FadeToAsync(.5, 180));
+        }
+        else
+        {
+            await Task.WhenAll(_panel.TranslateToAsync(222, 0, 140, Easing.CubicIn), _shade.FadeToAsync(0, 140));
+            _panel.IsVisible = _shade.IsVisible = false;
+            _bar.IsVisible = _tool != "View" || _text is not null;
+        }
+    }
+
+    // ------------------------------------------------------------------ bottom bar
+
+    private void ShowTool(string tool)
+    {
+        _tool = tool; _text = null;
+        _ = _barScroll.ScrollToAsync(0, 0, false);
+        _canvas.ClearSelection();
+        _selected.Clear(); _redact.Clear(); _canvas.Marks = [];
+        if (tool == "Organize") CloseSearch();
+        _canvas.GridMode = tool == "Organize";
+        ShowPages();
+        FillBar();
+        switch (tool)
+        {
+            case "Comment": Arm("Highlight"); break;
+            case "Redact": Arm("Text"); break;
+            default: Arm(""); break;
+        }
+        if (tool == "Organize") Say("Tap pages to choose them. Hold and drag one to move it.");
+    }
+
+    /// <summary>The buttons of the current tool, or of the selected text.</summary>
+    private void FillBar()
+    {
+        _barItems.Children.Clear(); _armTiles.Clear();
+        if (_bar.Children.Count > 1) _bar.Children.RemoveAt(1);
+        if (_text is not null) { _bar.Add(Ui.IconButton("Close", "Close", () => { _canvas.ClearSelection(); return Task.CompletedTask; }), 0); FillTextBar(); _bar.IsVisible = true; return; }
+        _bar.Add(Ui.IconButton("Close", $"Close {_tool}", () => { ShowTool("View"); return Task.CompletedTask; }), 0);
+        switch (_tool)
+        {
+            case "Organize":
+                Bar("All", "SelectAll", () => { if (_selected.Count == _pageCount) _selected.Clear(); else for (var p = 1; p <= _pageCount; p++) _selected.Add(p); ShowPages(); return Task.CompletedTask; });
+                Bar("Left", "RotateCcw", () => OnPages(p => _act.RotateSelected(p, 270)));
+                Bar("Right", "RotateCw", () => OnPages(p => _act.RotateSelected(p, 90)));
+                Bar("Delete", "Trash", () => OnPages(async p => { await _act.DeleteSelected(p); _selected.RemoveWhere(x => x > _pageCount); }));
+                Bar("Extract", "Export", () => OnPages(_act.ExtractSelected));
+                Bar("Blank", "Blank", () => Do(() => _act.InsertBlankAfter(_selected.Count > 0 ? _selected.Max : _pageCount)));
+                Bar("Add PDF", "Combine", () => Do(_act.AddPdf));
+                Bar("Split", "Split", () => Do(_act.Split));
+                break;
+            case "Comment":
+                ArmTile("Highlight", "Highlight"); ArmTile("Underline", "Underline"); ArmTile("Strike", "Strike");
+                ArmTile("Pen", "Pen"); ArmTile("Note", "Comment"); ArmTile("Box", "Box");
+                _barItems.Children.Add(ColourTile());
+                Bar("List", "Thumbnails", ListCommentsAsync);
+                Bar("Flatten", "Flatten", () => Do(() => _act.Apply("Comments are now part of the page.", (i, o, p) => PdfAnnotationOps.Flatten(i, o, p))));
+                break;
+            case "Edit":
+                ArmTile("Text", "Text");
+                Bar("Header", "Header", () => Do(_act.Header)); Bar("Footer", "Footer", () => Do(_act.Footer));
+                Bar("Page no.", "PageNo", () => Do(_act.PageNumbers)); Bar("Watermark", "Watermark", () => Do(_act.Watermark));
+                break;
+            case "Forms":
+                Bar("Fill", "Form", () => Do(_act.FillForms));
+                Bar("Flatten", "Flatten", () => Do(() => _act.Apply("The form is now fixed text.", (i, o, p) => PdfFormOps.Flatten(i, o, p))));
+                break;
+            case "Redact":
+                ArmTile("Text", "Text"); ArmTile("Area", "Select");
+                Bar("Words", "Search", () => Do(_act.RedactWords));
+                if (_redact.Count > 0)
+                {
+                    Bar("Clear", "Refresh", () => { _redact.Clear(); ShowRedact(); return Task.CompletedTask; });
+                    var apply = Ui.Solid($"Remove {_redact.Count}");
+                    apply.VerticalOptions = LayoutOptions.Center; apply.Margin = new Thickness(6, 0);
+                    apply.Clicked += async (_, _) => await ApplyRedactAsync();
+                    _barItems.Children.Insert(0, apply);
+                }
+                break;
+            case "Protect":
+                Bar("Lock", "Lock", () => Do(_act.AddPassword)); Bar("Unlock", "Shield", () => Do(_act.RemovePassword)); Bar("Hidden info", "Info", () => Do(_act.HiddenInfo), 78);
+                break;
+            case "Export":
+                Bar("Pictures", "Image", () => Do(_act.ExportImages)); Bar("Text", "Text", () => Do(_act.ExportText));
+                Bar("Smaller", "ZoomOut", () => Do(MakeSmallerAsync)); Bar("Save copy", "Download", SaveAsync); Bar("Share", "Share", ShareAsync);
+                break;
+        }
+        foreach (var (name, tile) in _armTiles) Ui.SetOn(tile, name == _armed);
+        _bar.IsVisible = _tool != "View" && !_panel.IsVisible;
+    }
+
+    private void Bar(string text, string icon, Func<Task> action, double width = 66) => _barItems.Children.Add(Ui.Tile(text, icon, action, width));
+
+    /// <summary>A tool that stays on until another is picked; tapping it again turns it off.</summary>
+    private void ArmTile(string name, string icon)
+    {
+        var tile = Ui.Tile(name, icon, () => { Arm(_armed == name ? "" : name); return Task.CompletedTask; }, name is "Highlight" or "Underline" ? 72 : 66);
+        _armTiles[name] = tile;
+        _barItems.Children.Add(tile);
+    }
+
+    private void Arm(string name)
+    {
+        _armed = name;
+        foreach (var (n, tile) in _armTiles) Ui.SetOn(tile, n == name);
+        _canvas.Mode = (_tool, name) switch
+        {
+            ("Comment", "Highlight" or "Underline" or "Strike") or ("Redact", "Text") => PdfCanvasMode.MarkText,
+            ("Comment", "Box") or ("Redact", "Area") => PdfCanvasMode.DrawArea,
+            ("Comment", "Pen") => PdfCanvasMode.Ink,
+            ("Comment", "Note") or ("Edit", "Text") => PdfCanvasMode.Place,
+            _ => PdfCanvasMode.Pan,
+        };
+        var hint = (_tool, name) switch
+        {
+            ("Comment", "Highlight" or "Underline" or "Strike") => "Slide a finger over the words. Two fingers scroll and zoom.",
+            ("Comment", "Pen") => "Draw with one finger. Two fingers scroll and zoom.",
+            ("Comment", "Note") => "Tap where the note should go.",
+            ("Comment", "Box") => "Drag to draw a box.",
+            ("Edit", "Text") => "Tap where the text should start.",
+            ("Redact", "Text") => "Slide over the words to remove. Nothing is removed until you confirm.",
+            ("Redact", "Area") => "Drag over the area to remove. Nothing is removed until you confirm.",
+            _ => "",
+        };
+        if (hint.Length > 0) Say(hint);
+    }
+
+    private View ColourTile()
+    {
+        var dot = new Border { WidthRequest = 22, HeightRequest = 22, StrokeThickness = 2, Stroke = Colors.White, BackgroundColor = Colours[_colour].Color, HorizontalOptions = LayoutOptions.Center, StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 11 } };
+        var v = new VerticalStackLayout { Spacing = 4, WidthRequest = 60, VerticalOptions = LayoutOptions.Center, Children = { dot, new Label { Text = "Colour", TextColor = Colors.White, FontSize = 11, HorizontalTextAlignment = TextAlignment.Center } } };
+        SemanticProperties.SetDescription(v, "Colour");
+        return v.OnTap(() => { _colour = (_colour + 1) % Colours.Length; dot.BackgroundColor = Colours[_colour].Color; Say(Colours[_colour].Name); return Task.CompletedTask; });
+    }
+
+    private void SetInsets() => _canvas.BottomInset = _bar.IsVisible ? Math.Max(0, _bar.Height) : 0;
+
+    // ------------------------------------------------------------------ what fingers did on the page
+
+    private async void OnTapped(int page, PointF at)
+    {
+        if (_asking) return;
+        if (_tool == "Organize")
+        {
+            if (page == 0) return;
+            if (!_selected.Remove(page)) _selected.Add(page);
+            ShowPages();
+            Say(_selected.Count == 0 ? "No pages chosen." : _selected.Count == 1 ? $"Page {_selected.Min} chosen." : $"{_selected.Count} pages chosen.");
+            return;
+        }
+        if (page > 0 && _tool == "Comment" && _armed == "Note") { await Do(() => _act.NoteAt(page, at.X - 2, at.Y - 20, 22, 22)); return; }
+        if (page > 0 && _tool == "Edit" && _armed == "Text") { await Do(() => _act.AddTextAt(page, at.X, at.Y)); return; }
+        if (page > 0 && _tool is "View" or "Comment" && _comments.LastOrDefault(c => c.PageNumber == page && at.X >= c.Left - 4 && at.X <= c.Left + c.Width + 4 && at.Y >= c.Bottom - 4 && at.Y <= c.Bottom + c.Height + 4) is { } comment)
+        {
+            await CommentAsync(comment);
+            return;
+        }
+        if (_tool == "View" && !_searchBar.IsVisible) await HideBars(!_barsHidden);
+    }
+
+    private async Task HideBars(bool hide)
+    {
+        _barsHidden = hide;
+        await _top.TranslateToAsync(0, hide ? -60 : 0, 160, hide ? Easing.CubicIn : Easing.CubicOut);
+    }
+
+    private async void OnHeld(int page, PointF at)
+    {
+        if (_asking) return;
+        switch (await DisplayActionSheetAsync($"Page {page}", "Cancel", null, "Add a note here", "Add text here"))
+        {
+            case "Add a note here": await Do(() => _act.NoteAt(page, at.X - 2, at.Y - 20, 22, 22)); break;
+            case "Add text here": await Do(() => _act.AddTextAt(page, at.X, at.Y)); break;
+        }
+    }
+
+    private async void OnText(int page, IReadOnlyList<RectangleF> boxes, string text)
+    {
+        if (page > 0 && _canvas.Mode == PdfCanvasMode.MarkText)
+        {
+            // a pen is on: use it straight away
+            _canvas.ClearSelection();
+            if (_tool == "Redact") { _redact.AddRange(boxes.Select(b => new RedactArea(page, b.X - 1, b.Y - 1, b.Width + 2, b.Height + 2))); ShowRedact(); return; }
+            await MarkAsync(page, boxes, _armed switch { "Underline" => AnnotationKind.Underline, "Strike" => AnnotationKind.StrikeOut, _ => AnnotationKind.Highlight });
+            return;
+        }
+        var had = _text is not null;
+        _text = page > 0 ? (page, boxes, text) : null;
+        if (_text is not null || had)
+        {
+            if (_barsHidden) await HideBars(false);
+            if (had != _text is not null) FillBar();
+        }
+    }
+
+    private void FillTextBar()
+    {
+        Bar("Copy", "Copy", async () => { if (_text is { } t) { await Clipboard.Default.SetTextAsync(t.Text); _canvas.ClearSelection(); Say("Copied."); } });
+        Bar("Highlight", "Highlight", () => MarkSelection(AnnotationKind.Highlight), 72);
+        Bar("Underline", "Underline", () => MarkSelection(AnnotationKind.Underline), 72);
+        Bar("Strike", "Strike", () => MarkSelection(AnnotationKind.StrikeOut));
+        Bar("Note", "Comment", async () => { if (_text is { } t) { _canvas.ClearSelection(); var b = t.Boxes[0]; await Do(() => _act.NoteAt(t.Page, b.X - 24, b.Y + b.Height - 20, 22, 22)); } });
+        Bar("Redact", "Redact", () =>
+        {
+            if (_text is not { } t) return Task.CompletedTask;
+            _canvas.ClearSelection();
+            if (_tool != "Redact") ShowTool("Redact");
+            _redact.AddRange(t.Boxes.Select(b => new RedactArea(t.Page, b.X - 1, b.Y - 1, b.Width + 2, b.Height + 2)));
+            ShowRedact();
+            return Task.CompletedTask;
+        });
+        Bar("Share", "Share", async () => { if (_text is { } t) await Share.Default.RequestAsync(new ShareTextRequest(t.Text)); });
+    }
+
+    private Task MarkSelection(AnnotationKind kind)
+    {
+        if (_text is not { } t) return Task.CompletedTask;
+        _canvas.ClearSelection();
+        return MarkAsync(t.Page, t.Boxes, kind);
+    }
+
+    private Task MarkAsync(int page, IReadOnlyList<RectangleF> boxes, AnnotationKind kind)
+    {
+        // light colours are for highlighting; lines need a dark one
+        var color = kind == AnnotationKind.Highlight || _colour > 0 ? Colours[_colour].Color : Colours[^1].Color;
+        var (style, alpha) = kind switch { AnnotationKind.Underline => (PdfMarkStyle.Underline, 1f), AnnotationKind.StrikeOut => (PdfMarkStyle.Strike, 1f), _ => (PdfMarkStyle.Fill, .45f) };
+        return DoMark(new PdfMark(page, style, color.WithAlpha(alpha).ToUint(), boxes), () => _act.MarkText(page, boxes, kind, color, ""));
+    }
+
+    private async void OnArea(int page, RectangleF r)
+    {
+        if (_tool == "Redact") { _redact.Add(new RedactArea(page, r.X, r.Y, r.Width, r.Height)); ShowRedact(); return; }
+        var spec = new AnnotationSpec { Kind = AnnotationKind.Rectangle, PageNumber = page, Left = r.X, Bottom = r.Y, Width = r.Width, Height = r.Height, Author = "PB&J Studio" };
+        var c = _colour > 0 ? Colours[_colour].Color : Colours[^1].Color;
+        (spec.ColorR, spec.ColorG, spec.ColorB) = (c.Red, c.Green, c.Blue);
+        await DoMark(new PdfMark(page, PdfMarkStyle.Frame, c.ToUint(), [r]), () => _act.Apply("", (i, o, p) => PdfAnnotationOps.Add(i, o, [spec], p)));
+    }
+
+    private async void OnInk(int page, IReadOnlyList<PointF> points)
+    {
+        var c = _colour > 0 ? Colours[_colour].Color : InkBlue;
+        await DoMark(new PdfMark(page, PdfMarkStyle.Ink, c.ToUint(), [], points, 2f), () => _act.AddInk(page, points, c, 2f));
+    }
+
+    // ------------------------------------------------------------------ redact, comments, pages
+
+    private void ShowRedact()
+    {
+        _canvas.Marks = _redact.Select(a => new PdfMark(a.PageNumber, PdfMarkStyle.Fill, 0xB0000000, [new RectangleF(a.Left, a.Bottom, a.Width, a.Height)])).ToList();
+        FillBar();
+    }
+
+    private async Task ApplyRedactAsync()
+    {
+        if (_redact.Count == 0) return;
+        if (!await DisplayAlertAsync("Redact", $"Remove what is under the {_redact.Count} black mark(s)? The text is deleted, not just covered.", "Remove", "Cancel")) return;
+        var areas = _redact.ToList();
+        await Do(async () => { await _act.Redact(areas); _redact.Clear(); ShowRedact(); });
+    }
+
+    private async Task CommentAsync(AnnotationInfo c)
+    {
+        var text = string.IsNullOrWhiteSpace(c.Text) ? Named(c) : c.Text;
+        if (await DisplayActionSheetAsync(text, "Close", "Delete this comment") == "Delete this comment") await Do(() => _act.RemoveComment(c));
+    }
+
+    private static string Named(AnnotationInfo c) => c.Kind switch { AnnotationKind.StrikeOut => "Strike", AnnotationKind.Ink => "Pen", AnnotationKind.Rectangle => "Box", _ => c.Kind.ToString() };
+
+    private async Task ListCommentsAsync()
+    {
+        if (_comments.Count == 0) { Say("No comments in this PDF."); return; }
+        var names = _comments.Take(60).Select((c, i) => $"{i + 1}. Page {c.PageNumber}: {Named(c)}{(string.IsNullOrWhiteSpace(c.Text) ? "" : " - " + c.Text)}").ToArray();
+        var at = Array.IndexOf(names, await DisplayActionSheetAsync($"Comments ({_comments.Count})", "Close", null, names));
+        if (at < 0) return;
+        var x = _comments[at];
+        _canvas.ShowHit(new PdfHit(x.PageNumber, x.Left, x.Bottom, x.Width, x.Height));
+    }
+
+    private void ShowPages() => _canvas.SelectedPages = _selected;
+
+    private Task OnPages(Func<IReadOnlyList<int>, Task> action)
+    {
+        if (_selected.Count == 0) { Say("First tap the pages you want."); return Task.CompletedTask; }
+        return Do(async () => { await action(_selected.ToList()); ShowPages(); });
+    }
+
+    // ------------------------------------------------------------------ save, share, leave
+
+    private async Task MakeSmallerAsync()
+    {
+        var before = new FileInfo(_doc.Path).Length;
+        await _act.Apply("", (i, o, p) => PdfExportOps.Optimize(i, o, p));
+        var after = new FileInfo(_doc.Path).Length;
+        Say(after < before ? $"{Size(before)} is now {Size(after)}." : "This PDF is already as small as it gets.");
+    }
+
+    internal static string Size(long bytes) => bytes < 1024 * 1024 ? $"{Math.Max(1, bytes / 1024)} KB" : $"{bytes / 1048576.0:0.0} MB";
+
+    private async Task SaveAsync()
+    {
+        await _line;
         try
         {
-            var info = await Task.Run(() => PdfInfoReader.Read(_doc.Path, _doc.Password));
-            var bytes = await File.ReadAllBytesAsync(_doc.Path);
-            _pageCount = info.PageCount;
-            _selected.RemoveWhere(p => p > _pageCount);
-            var images = new List<byte[]>();
-            for (var page = 1; page <= _pageCount; page++)
-            {
-                var n = page;
-                images.Add(await Task.Run(() => PdfPageRasterizer.RenderPng(bytes, n, _dpi, _doc.Password)));
-                if (_pageViews.Count == 0) _status.Text = $"Loading page {n} of {_pageCount}";
-            }
-            _pages.Children.Clear();
-            _pageViews.Clear();
-            _images.Clear();
-            _overlays.Clear();
-            _sel = null;
-            _pageInfo.Clear();
-            await Task.Run(() =>
-            {
-                var props = new iText.Kernel.Pdf.ReaderProperties();
-                if (_doc.Password is not null) props.SetPassword(System.Text.Encoding.UTF8.GetBytes(_doc.Password));
-                using var pdf = new iText.Kernel.Pdf.PdfDocument(new iText.Kernel.Pdf.PdfReader(_doc.Path, props));
-                for (var n = 1; n <= pdf.GetNumberOfPages(); n++) _pageInfo.Add(PageGeometry.Describe(pdf.GetPage(n), n));
-            });
-            for (var i = 0; i < images.Count; i++)
-            {
-                var png = images[i];
-                var number = i + 1;
-                var image = new Image { Source = ImageSource.FromStream(() => new MemoryStream(png)), Aspect = Aspect.AspectFit, BackgroundColor = Colors.White };
-                var overlay = new AbsoluteLayout { InputTransparent = true };
-                var holder = new Grid { Children = { image, overlay } };
-                var pointer = new PointerGestureRecognizer();
-                pointer.PointerPressed += (_, e) => DragStart(number, e.GetPosition(image));
-                pointer.PointerMoved += (_, e) => DragMove(number, e.GetPosition(image));
-                pointer.PointerReleased += async (_, e) => await DragEnd(number, e.GetPosition(image));
-                holder.GestureRecognizers.Add(pointer);
-                _images.Add(image);
-                _overlays.Add(overlay);
-                var label = new Label { Text = $"Page {number}", TextColor = Colors.White, FontSize = 12, HorizontalOptions = LayoutOptions.Center };
-                var border = new Border { Content = new VerticalStackLayout { Spacing = 2, Children = { holder, label } }, Stroke = Colors.Transparent, StrokeThickness = 0, Padding = 3, BackgroundColor = Colors.Black };
-                var tap = new TapGestureRecognizer();
-                tap.Tapped += (_, _) => TogglePage(number);
-                border.GestureRecognizers.Add(tap);
-
-                _pages.Children.Add(border);
-                _pageViews.Add(border);
-            }
-            UpdateSelectionLook();
-            UpdatePageBox();
-            Say(_tool == "Organize" ? "Tap pages to select them." : "Ready.");
-            await Task.Delay(50);
-            await _scroll.ScrollToAsync(_scroll.ScrollX, keepY, false);
+#if ANDROID
+            if (!await MainActivity.SaveCopyAsync(_doc.Path)) return;
+#endif
+            _doc.Dirty = false;
+            Say("Saved to your phone.");
         }
-        catch (Exception ex)
-        {
-            await DisplayAlertAsync("Could not show the PDF", ex.Message, "OK");
-        }
+        catch (Exception ex) { await DisplayAlertAsync("Could not save", ex.Message, "OK"); }
     }
 
-    private void TogglePage(int page)
+    private async Task ShareAsync()
     {
-        if (_selectMode) return;
-        if (_tool == "View") { ShowTool("Organize"); _railScroll.IsVisible = false; _barScroll.IsVisible = true; }
-        if (!_selected.Remove(page)) _selected.Add(page);
-        UpdateSelectionLook();
-    }
-
-    private void UpdateSelectionLook()
-    {
-        for (var i = 0; i < _pageViews.Count; i++)
-        {
-            var on = _selected.Contains(i + 1);
-            _pageViews[i].Stroke = on ? Colors.White : Colors.Transparent;
-            _pageViews[i].StrokeThickness = on ? 5 : 0;
-            if (_pageViews[i].Content is VerticalStackLayout v && v.Children[1] is Label l)
-                l.Text = on ? $"✓ Page {i + 1} selected" : $"Page {i + 1}";
-        }
-        if (_tool != "View") Say(_selected.Count == 0 ? "Tap pages to select them." : $"{_selected.Count} selected: {string.Join(", ", _selected)}");
-    }
-
-    // ---------- drag to select text (Comment, Redact) ----------
-
-    private void SetSelectMode(bool on)
-    {
-        _selectMode = on;
-        _scroll.Orientation = on ? ScrollOrientation.Neither : (_zoom > 1.01 ? ScrollOrientation.Both : ScrollOrientation.Vertical);
-        if (_tool is "Comment" or "Redact")
-            Say(on ? "Drag over text to select it (scrolling is paused; tap Select to scroll)." : "Scrolling. Tap Select to select text.");
-    }
-
-    private void ClearTextSelection()
-    {
-        _sel = null;
-        foreach (var o in _overlays) o.Children.Clear();
-    }
-
-    private void DragStart(int page, Point? at)
-    {
-        if (!_selectMode || at is null) return;
-        ClearTextSelection();
-        _dragStart = (page, at.Value.X, at.Value.Y);
-        _dragBox = new BoxView { Color = Color.FromRgba(255, 255, 255, 0), Opacity = 1 };
-        _dragBox.Background = new SolidColorBrush(Color.FromRgba(0, 0, 0, 40));
-        _overlays[page - 1].Children.Add(_dragBox);
-    }
-
-    private void DragMove(int page, Point? at)
-    {
-        if (_dragStart is not { } s || s.Page != page || at is null || _dragBox is null) return;
-        var x = Math.Min(s.X, at.Value.X); var y = Math.Min(s.Y, at.Value.Y);
-        AbsoluteLayout.SetLayoutBounds(_dragBox, new Rect(x, y, Math.Abs(at.Value.X - s.X), Math.Abs(at.Value.Y - s.Y)));
-    }
-
-    private async Task DragEnd(int page, Point? at)
-    {
-        if (_dragStart is not { } s || s.Page != page || at is null) { _dragStart = null; return; }
-        _dragStart = null;
-        var image = _images[page - 1];
-        var info = _pageInfo[page - 1];
-        var (x0, y0) = PreviewGeometry.FromPreview(s.X, s.Y, info, image.Width, image.Height);
-        var (x1, y1) = PreviewGeometry.FromPreview(at.Value.X, at.Value.Y, info, image.Width, image.Height);
-        float left = Math.Min(x0, x1), bottom = Math.Min(y0, y1), width = Math.Abs(x1 - x0), height = Math.Abs(y1 - y0);
-        if (width < 3 && height < 3) { width = 24; height = 24; } // a tap: a small spot for a note
-        TextSelection? text = null;
-        try { text = await Task.Run(() => PdfTextRegions.SelectText(_doc.Path, page, left, bottom, width, height, _doc.Password)); }
-        catch { /* no text */ }
-        _sel = (page, left, bottom, width, height, text);
-        _overlays[page - 1].Children.Clear();
-        var boxes = text is { Text.Length: > 0 } ? text.LineBoxes.Select(b => (b.Left, b.Bottom, b.Width, b.Height)).ToList() : [(left, bottom, width, height)];
-        foreach (var b in boxes)
-        {
-            var r = PreviewGeometry.ToPreview(new SignaturePlacement { PageNumber = page, Left = b.Left, Bottom = b.Bottom, Width = b.Width, Height = b.Height, PageWidth = info.Width, PageHeight = info.Height, Source = default }, info, image.Width, image.Height);
-            var mark = new BoxView { Color = Color.FromRgba(0, 0, 0, 60) };
-            _overlays[page - 1].Children.Add(mark);
-            AbsoluteLayout.SetLayoutBounds(mark, new Rect(r.Left, r.Top, r.Width, r.Height));
-        }
-        Say(text is { Text.Length: > 0 } ? $"Selected: \"{Short(text.Text)}\". Pick Highlight, Underline, Strike or Note." : "Area selected (no text there). Note or Box can go here.");
-    }
-
-    private static string Short(string t) { t = t.Replace('\n', ' ').Trim(); return t.Length > 40 ? t[..40] + "..." : t; }
-
-    private async Task Mark(KcsPdfSigner.Core.Documents.AnnotationKind kind, string done)
-    {
-        if (_sel is not { Text: { Text.Length: > 0 } text } sel) { Say("First drag over some text."); return; }
-        await _act.MarkText(sel.Page, text.LineBoxes, kind, done);
-    }
-
-    private async Task NoteOrBox(KcsPdfSigner.Core.Documents.AnnotationKind kind)
-    {
-        if (_sel is not { } sel) { Say("First tap or drag where the comment goes."); return; }
-        if (kind == KcsPdfSigner.Core.Documents.AnnotationKind.Note)
-            await _act.NoteAt(sel.Page, sel.Left, sel.Bottom + sel.Height - 24, 24, 24);
-        else await _act.NoteAt(sel.Page, sel.Left, sel.Bottom, sel.Width, sel.Height, kind);
-    }
-
-    private async Task RedactSelection()
-    {
-        if (_sel is not { } sel) { Say("First drag over what to remove."); return; }
-        if (!await DisplayAlertAsync("Redact", "Remove everything in the selected area for good?", "Remove", "Cancel")) return;
-        var areas = sel.Text is { Text.Length: > 0 } t
-            ? t.LineBoxes.Select(b => new RedactArea(sel.Page, b.Left - 1, b.Bottom - 1, b.Width + 2, b.Height + 2)).ToList()
-            : [new RedactArea(sel.Page, sel.Left, sel.Bottom, sel.Width, sel.Height)];
-        await _act.Apply("Redacted.", (i, o, p) => PdfContentOps.Redact(i, o, areas, p));
-    }
-
-    // ---------- inline question box ----------
-
-    public Task<string?> AskInlineAsync(string title, string message, string accept, bool password)
-    {
-        var done = new TaskCompletionSource<string?>();
-        var entry = new Entry
-        {
-            IsPassword = password, TextColor = Colors.White, BackgroundColor = Colors.Black, FontSize = 17,
-            Placeholder = password ? "Password" : "Type here", PlaceholderColor = Color.FromRgba(255, 255, 255, 120),
-        };
-        void Finish(string? value)
-        {
-            if (done.Task.IsCompleted) return;
-            _askBox.IsVisible = false;
-            entry.Unfocus();
-            done.TrySetResult(value);
-        }
-        var ok = new Button { Text = accept, BackgroundColor = Colors.White, TextColor = Colors.Black, CornerRadius = 0, HeightRequest = 44 };
-        var cancel = new Button { Text = "Cancel", BackgroundColor = Colors.Black, TextColor = Colors.White, BorderColor = Colors.White, BorderWidth = 1, CornerRadius = 0, HeightRequest = 44 };
-        ok.Clicked += (_, _) => Finish(entry.Text ?? "");
-        cancel.Clicked += (_, _) => Finish(null);
-        entry.Completed += (_, _) => Finish(entry.Text ?? "");
-        var buttons = new Grid { ColumnDefinitions = [new ColumnDefinition(), new ColumnDefinition()], ColumnSpacing = 8 };
-        buttons.Add(cancel, 0, 0); buttons.Add(ok, 1, 0);
-        _askBox.Content = new VerticalStackLayout
-        {
-            Spacing = 6,
-            Children =
-            {
-                new Label { Text = title, TextColor = Colors.White, FontSize = 16, FontAttributes = FontAttributes.Bold },
-                new Label { Text = message, TextColor = Colors.White, FontSize = 13 },
-                entry, buttons,
-            },
-        };
-        _askBox.IsVisible = true;
-        Dispatcher.Dispatch(() => entry.Focus());
-        return done.Task;
-    }
-
-    // ---------- toolbar ----------
-
-    private async Task SearchAsync()
-    {
-        var text = await Ask.TextAsync(this, "Search", "Find text in this PDF", "Find");
-        if (string.IsNullOrWhiteSpace(text)) return;
-        var hits = await Task.Run(() => PdfTextSearch.Search(_doc.Path, text, password: _doc.Password));
-        var pages = hits.Select(h => h.PageNumber).Distinct().ToList();
-        if (pages.Count == 0) { Say($"\"{text}\" not found."); return; }
-        Say($"\"{text}\": {hits.Count} time(s), page(s) {string.Join(", ", pages)}");
-        if (_pageViews.Count >= pages[0]) await _scroll.ScrollToAsync(_pageViews[pages[0] - 1], ScrollToPosition.Start, true);
+        await _line;
+        await Share.Default.RequestAsync(new ShareFileRequest { Title = Title, File = new ShareFile(_doc.Path, "application/pdf") });
+        _doc.Dirty = false;
     }
 
     private async Task InfoAsync()
     {
         var i = await Task.Run(() => PdfInfoReader.Read(_doc.Path, _doc.Password));
-        await DisplayAlertAsync("Properties", $"Pages: {i.PageCount}\nTitle: {i.Title}\nAuthor: {i.Author}\nSize: {new FileInfo(_doc.Path).Length / 1024} KB\nPassword: {(i.IsEncrypted ? "yes" : "no")}", "OK");
+        await DisplayAlertAsync("Details", $"{Path.GetFileName(_doc.Path)}\n\nPages: {i.PageCount}\nSize: {Size(new FileInfo(_doc.Path).Length)}\nTitle: {i.Title}\nAuthor: {i.Author}\nPassword: {(i.IsEncrypted ? "yes" : "no")}\nComments: {_comments.Count}", "OK");
     }
 
-    private Task ShareAsync() => Share.Default.RequestAsync(new ShareFileRequest { Title = Title, File = new ShareFile(_doc.Path, "application/pdf") });
+    private async Task LeaveAsync()
+    {
+        await _line;
+        if (_doc.Dirty)
+        {
+            const string save = "Save a copy to my phone", share = "Share it", keep = "Keep it in PB&J Studio only";
+            switch (await DisplayActionSheetAsync("You changed this PDF", "Stay here", null, save, share, keep))
+            {
+                case save: await SaveAsync(); if (_doc.Dirty) return; break;
+                case share: await ShareAsync(); return;
+                case keep: break;
+                default: return;
+            }
+        }
+        await Navigation.PopAsync();
+    }
+
+    protected override bool OnBackButtonPressed()
+    {
+        if (_asking) _cancelAsk?.Invoke();
+        else if (_panel.IsVisible) _ = ShowPanel(false);
+        else if (_text is not null) _canvas.ClearSelection();
+        else if (_searchBar.IsVisible) CloseSearch();
+        else if (_tool != "View") ShowTool("View");
+        else _ = LeaveAsync();
+        return true;
+    }
+
+    // ------------------------------------------------------------------ question box above the bottom bar
+
+    private Action? _cancelAsk;
+
+    public Task<string?> AskInlineAsync(string title, string message, string accept, bool password, bool numeric)
+    {
+        _cancelAsk?.Invoke();
+        var done = new TaskCompletionSource<string?>();
+        var entry = new Entry
+        {
+            IsPassword = password, TextColor = Colors.White, BackgroundColor = Color.FromRgb(0x10, 0x10, 0x10), FontSize = 17, HeightRequest = 50,
+            Placeholder = password ? "Password" : "Type here", PlaceholderColor = Ui.Soft, Keyboard = numeric ? Keyboard.Numeric : Keyboard.Text, ReturnType = ReturnType.Done,
+        };
+        var spinning = _working.IsRunning;
+        _asking = true; _working.IsRunning = false;
+        void Finish(string? value)
+        {
+            if (done.Task.IsCompleted) return;
+            _asking = false; _cancelAsk = null;
+            entry.Unfocus(); Ui.HideKeyboard();
+            _askBox.IsVisible = false;
+            _working.IsRunning = spinning;
+            done.TrySetResult(value);
+        }
+        _cancelAsk = () => Finish(null);
+        var ok = Ui.Solid(accept); var cancel = Ui.Outline("Cancel");
+        ok.Clicked += (_, _) => Finish(entry.Text ?? "");
+        cancel.Clicked += (_, _) => Finish(null);
+        entry.Completed += (_, _) => Finish(entry.Text ?? "");
+        var buttons = new Grid { ColumnDefinitions = [new(), new()], ColumnSpacing = 10 };
+        buttons.Add(cancel, 0); buttons.Add(ok, 1);
+        _askBox.Content = new VerticalStackLayout
+        {
+            Spacing = 10,
+            Children =
+            {
+                new Label { Text = title, TextColor = Colors.White, FontSize = 17, FontAttributes = FontAttributes.Bold },
+                new Label { Text = message, TextColor = Ui.Soft, FontSize = 14 },
+                entry, buttons,
+            },
+        };
+        _toast.IsVisible = false;
+        _askBox.IsVisible = true;
+        Dispatcher.DispatchDelayed(TimeSpan.FromMilliseconds(80), () => entry.Focus());
+        return done.Task;
+    }
 }

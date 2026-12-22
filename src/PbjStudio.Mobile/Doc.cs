@@ -11,6 +11,8 @@ public sealed class Doc
 
     public string Path { get; }
     public string? Password { get; set; }
+    /// <summary>Changed since it was opened, saved to the phone or shared.</summary>
+    public bool Dirty { get; set; }
     public bool CanUndo => _undo.Count > 0;
     public bool CanRedo => _redo.Count > 0;
 
@@ -32,6 +34,7 @@ public sealed class Doc
         _redo.Clear();
         File.Copy(output, Path, true);
         File.Delete(output);
+        Dirty = true;
         if (changesPassword) Password = string.IsNullOrEmpty(newPassword) ? null : newPassword;
     }
 
@@ -46,6 +49,7 @@ public sealed class Doc
         to.Push(keep + "|" + (Password ?? ""));
         var parts = from.Pop().Split('|', 2);
         File.Copy(parts[0], Path, true);
+        Dirty = true;
         Password = parts[1].Length == 0 ? null : parts[1];
     }
 
