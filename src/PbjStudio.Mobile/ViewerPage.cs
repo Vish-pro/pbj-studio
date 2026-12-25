@@ -41,6 +41,7 @@ public sealed class ViewerPage : ContentPage, IInlineAsk
     // bottom
     private readonly VerticalStackLayout _bottom = new() { VerticalOptions = LayoutOptions.End };
     private readonly Border _toast;
+    private readonly Border _suggest;
     private readonly Label _toastText = new() { TextColor = Colors.White, FontSize = 14, HorizontalTextAlignment = TextAlignment.Center };
     private readonly Border _askBox = new() { IsVisible = false, BackgroundColor = Ui.Raised, StrokeThickness = 0, Padding = 16, Margin = 8, StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 16 } };
     private readonly Grid _bar = new() { BackgroundColor = Ui.Panel, IsVisible = false, ColumnDefinitions = [new(GridLength.Auto), new(GridLength.Star)] };
@@ -83,7 +84,8 @@ public sealed class ViewerPage : ContentPage, IInlineAsk
         };
         _barScroll = new ScrollView { Orientation = ScrollOrientation.Horizontal, HorizontalScrollBarVisibility = ScrollBarVisibility.Never, Content = _barItems };
         _bar.Add(_barScroll, 1);
-        _bottom.Children.Add(_toast); _bottom.Children.Add(_askBox); _bottom.Children.Add(_bar);
+        _suggest = new Border { IsVisible = false, BackgroundColor = Ui.Raised, StrokeThickness = 0, Padding = new Thickness(14, 10), Margin = 8, StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 14 } };
+        _bottom.Children.Add(_suggest); _bottom.Children.Add(_toast); _bottom.Children.Add(_askBox); _bottom.Children.Add(_bar);
         _bar.SizeChanged += (_, _) => SetInsets();
         _bar.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(IsVisible)) SetInsets(); };
         _shade.OnTap(() => ShowPanel(false));
@@ -123,6 +125,7 @@ public sealed class ViewerPage : ContentPage, IInlineAsk
             await ReadFactsAsync();
             _canvas.Load(_doc.Path, _doc.Password);
             _working.IsRunning = false;
+            _ = SuggestAsync();
         }
         catch (Exception ex)
         {
@@ -147,6 +150,7 @@ public sealed class ViewerPage : ContentPage, IInlineAsk
         await ReadFactsAsync();
         if (_savingMark is { } id) { _canvas.EndPending(id, true); _savingMark = null; }
         _canvas.Reload(_doc.Password);
+        _suggest.IsVisible = false;
         CloseSearch();
         UpdateUndo();
         if (message.Length > 0) Say(message);
@@ -201,6 +205,60 @@ public sealed class ViewerPage : ContentPage, IInlineAsk
         if (mine != _toastToken) return;
         await _toast.FadeToAsync(0, 250);
         if (mine == _toastToken) _toast.IsVisible = false;
+    }
+
+    // ------------------------------------------------------------------ suggestions, send check, OCR
+
+    /// <summary>One quiet hint about the file just opened, with one button that fixes it.</summary>
+    private async Task SuggestAsync()
+    {
+        try
+        {
+            var first = (await SendCheck.Suggestions(_doc.Path, _doc.Password)).FirstOrDefault();
+            if (first is null || _tool != "View" || _asking) return;
+            var fix = Ui.Solid(first.ActionLabel.Length > 0 ? first.ActionLabel : "OK");
+            fix.HeightRequest = 40; fix.FontSize = 13;
+            fix.Clicked += async (_, _) => { _suggest.IsVisible = false; if (first.ActionId.Length > 0) await Fix(first.ActionId); };
+            var row = new Grid { ColumnDefinitions = [new(GridLength.Star), new(GridLength.Auto), new(GridLength.Auto)], ColumnSpacing = 8 };
+            row.Add(new Label { Text = first.Message, TextColor = Colors.White, FontSize = 13, VerticalOptions = LayoutOptions.Center }, 0);
+            if (first.ActionId.Length > 0) row.Add(fix, 1);
+            row.Add(Ui.IconButton("Close", "Dismiss", () => { _suggest.IsVisible = false; return Task.CompletedTask; }, 16), 2);
+            _suggest.Content = row;
+            _suggest.IsVisible = true;
+        }
+        catch { /* a hint is never worth an error */ }
+    }
+
+    private async Task OpenSendCheck()
+    {
+        await _line;
+        await Navigation.PushAsync(new SendCheckPage(_doc.Path, _doc.Password, Fix));
+    }
+
+    private async Task Fix(string action)
+    {
+        _suggest.IsVisible = false;
+        switch (action)
+        {
+            case "reduce-size": await Do(MakeSmallerAsync); break;
+            case "remove-password-copy": await Do(_act.RemovePassword); break;
+            case "save-clean-copy": await Do(() => _act.Apply("A clean copy was made.", (i, o, p) => DocumentAdvisor.WriteCleanCopy(i, o, p))); break;
+            case "remove-hidden-info": await Do(_act.HiddenInfo); break;
+            case "straighten-pages":
+                await Do(() => _act.Apply("Pages straightened.", (i, o, p) => DocumentAdvisor.StraightenPages(i, o, DocumentAdvisor.DetectSidewaysPages(i, p), p)));
+                break;
+            case "fill-form": await Do(_act.FillForms); break;
+            case "ocr": await OpenOcr(); break;
+        }
+    }
+
+    private async Task OpenOcr()
+    {
+        await _line;
+        await Navigation.PushAsync(new OcrPage(_doc.Path, _doc.Password, async output =>
+        {
+            await Do(() => _act.Apply("The text in this PDF can now be searched and copied.", (_, o, _) => File.Copy(output, o, true)));
+        }));
     }
 
     // ------------------------------------------------------------------ top bar and search
@@ -297,6 +355,9 @@ public sealed class ViewerPage : ContentPage, IInlineAsk
         Add(Ui.Tile("Share", "Share", async () => { await ShowPanel(false); await ShareAsync(); }, 92));
         _nightTile = Ui.Tile("Night", "Moon", async () => { _canvas.Night = !_canvas.Night; Ui.SetOn(_nightTile, _canvas.Night); await ShowPanel(false); }, 92);
         Add(_nightTile);
+        Add(Ui.Tile("Signatures", "SigValid", async () => { await ShowPanel(false); await _line; await Navigation.PushAsync(new SignaturesPage(_doc.Path, _doc.Password)); }, 92));
+        Add(Ui.Tile("Send check", "Check", async () => { await ShowPanel(false); await OpenSendCheck(); }, 92));
+        Add(Ui.Tile("OCR", "Ocr", async () => { await ShowPanel(false); await OpenOcr(); }, 92));
         Add(Ui.Tile("Details", "Info", async () => { await ShowPanel(false); await InfoAsync(); }, 92));
         var sign = Ui.Tile("Sign (DSC)", "MultiSign", () => HomePage.ShowDscMessage(this), 92);
         sign.Opacity = .4;
@@ -327,6 +388,7 @@ public sealed class ViewerPage : ContentPage, IInlineAsk
     private void ShowTool(string tool)
     {
         _tool = tool; _text = null;
+        _suggest.IsVisible = false;
         _ = _barScroll.ScrollToAsync(0, 0, false);
         _canvas.ClearSelection();
         _selected.Clear(); _redact.Clear(); _canvas.Marks = [];

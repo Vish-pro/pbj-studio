@@ -6,6 +6,7 @@ public static class MauiProgram
 {
 	public static MauiApp CreateMauiApp()
 	{
+		KcsPdfSigner.Core.Documents.PdfOcrOps.Engine = new AndroidOcrEngine();
 		var builder = MauiApp.CreateBuilder();
 		builder
 			.UseMauiApp<App>()
@@ -20,6 +21,8 @@ public static class MauiProgram
 		builder.Logging.AddDebug();
 #endif
 
-		return builder.Build();
+		var app = builder.Build();
+		_ = OcrPage.PrepareLanguagesAsync(); // a failure is reported by OcrPage, which tries again
+		return app;
 	}
 }

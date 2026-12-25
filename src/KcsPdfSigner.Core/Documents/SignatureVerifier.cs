@@ -682,6 +682,10 @@ public static class SignatureVerifier
 
     private static RevocationResult Revocation(IReadOnlyList<X509Certificate2> chainElements, VerificationOptions options)
     {
+        // Android gives back no chain at all when the certificate is not trusted: then nothing was checked.
+        if (chainElements.Count == 0)
+            return new RevocationResult(RevocationState.Skipped, "Revocation was not checked: the certificate chain could not be built.");
+
         // The root is trusted (or not) as a whole; revocation applies to the certificates below it.
         var checkable = chainElements.Count > 1 ? chainElements.Take(chainElements.Count - 1).ToList() : chainElements.ToList();
         if (!checkable.Any(HasRevocationAddress))

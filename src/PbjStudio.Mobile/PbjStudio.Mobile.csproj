@@ -33,8 +33,8 @@
 		<ApplicationId>space.truevith.pbjstudio</ApplicationId>
 
 		<!-- Versions -->
-		<ApplicationDisplayVersion>0.4</ApplicationDisplayVersion>
-		<ApplicationVersion>4</ApplicationVersion>
+		<ApplicationDisplayVersion>0.5</ApplicationDisplayVersion>
+		<ApplicationVersion>5</ApplicationVersion>
 
 		<!-- To develop, package, and publish an app to the Microsoft Store, see: https://aka.ms/MauiTemplateUnpackaged -->
 		<WindowsPackageType>None</WindowsPackageType>
@@ -82,6 +82,17 @@
 		<RuntimeIdentifiers>$(PbjAbi)</RuntimeIdentifiers>
 		<NoWarn>$(NoWarn);NU1701</NoWarn>
 	</PropertyGroup>
+	<!-- OCR: libtesseract.so and friends from Tesseract4Android 4.9.0 (Apache-2.0); only the natives are used
+	     (Platforms\Android\AndroidOcrEngine.cs). To fetch again:
+	     https://jitpack.io/cz/adaptech/tesseract4android/tesseract4android/4.9.0/tesseract4android-4.9.0.aar
+	     SHA-256 bce5d6413a1a5ae3d7240033fbbc851ba3217d0a08d9769400e17a077f42cb2a -->
+	<ItemGroup>
+		<AndroidLibrary Include="libs\tesseract4android-4.9.0.aar" Bind="false" />
+		<!-- English and orientation detection ship inside the app (run packaging\fetch-ocr-languages.ps1 once;
+		     not committed). The other languages are downloaded in the app. -->
+		<MauiAsset Include="..\..\packaging\ocr-languages\eng.traineddata" LogicalName="tessdata/eng.traineddata" />
+		<MauiAsset Include="..\..\packaging\ocr-languages\osd.traineddata" LogicalName="tessdata/osd.traineddata" />
+	</ItemGroup>
 	<ItemGroup>
 		<ProjectReference Include="..\KcsPdfSigner.Core\KcsPdfSigner.Core.csproj" />
 	</ItemGroup>

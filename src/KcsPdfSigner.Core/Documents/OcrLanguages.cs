@@ -97,7 +97,9 @@ public static class OcrLanguages
 
     /// <summary>The user's language folder, for packs added later.</summary>
     public static string UserFolder => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "KcsPdfStudio", "tessdata");
+        // Create: on Android the answer is otherwise "" until the folder exists, which would give a relative path.
+        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData, Environment.SpecialFolderOption.Create),
+        "KcsPdfStudio", "tessdata");
 
     /// <summary>Both folders, program first.</summary>
     public static IReadOnlyList<string> DefaultFolders => [ProgramFolder, UserFolder];

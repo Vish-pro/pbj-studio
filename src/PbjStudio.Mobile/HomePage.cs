@@ -24,12 +24,14 @@ public sealed class HomePage : ContentPage
         open.HeightRequest = 56; open.FontSize = 17; open.FontAttributes = FontAttributes.Bold;
         open.Clicked += async (_, _) => await Guard("Open a PDF", OpenAsync);
 
-        var tools = new Grid { ColumnDefinitions = [new(), new(), new()], ColumnSpacing = 10 };
-        tools.Add(Card("Combine", "Combine", () => Guard("Combine PDFs", CombineAsync)), 0);
-        tools.Add(Card("Pictures to PDF", "Image", () => Guard("Pictures to PDF", PicturesAsync)), 1);
+        var tools = new Grid { ColumnDefinitions = [new(), new(), new()], RowDefinitions = [new(), new()], ColumnSpacing = 10, RowSpacing = 10 };
+        tools.Add(Card("Scan pages", "ScanClean", () => Guard("Scan pages", () => Navigation.PushAsync(new ScanPage()))), 0);
+        tools.Add(Card("Multiple PDFs", "Pages", () => Guard("Multiple PDFs", () => Navigation.PushAsync(new PickPagesPage()))), 1);
+        tools.Add(Card("Combine", "Combine", () => Guard("Combine PDFs", CombineAsync)), 2);
+        tools.Add(Card("Pictures to PDF", "Image", () => Guard("Pictures to PDF", PicturesAsync)), 0, 1);
         var sign = Card("Sign (DSC)", "MultiSign", () => ShowDscMessage(this));
         sign.Opacity = .4;
-        tools.Add(sign, 2);
+        tools.Add(sign, 1, 1);
 
         Content = new ScrollView
         {

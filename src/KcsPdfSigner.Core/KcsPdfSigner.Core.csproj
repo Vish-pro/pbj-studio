@@ -1,8 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <!-- net8.0-windows: the desktop app. net10.0: the Android app (Tesseract natives are Windows-only, so OCR there
-         reports the engine as missing until an Android OCR engine is added). -->
+    <!-- net8.0-windows: the desktop app. net10.0: the Android app (the Tesseract wrapper is Windows-only, so
+         the app supplies its own engine through PdfOcrOps.Engine). -->
     <TargetFrameworks>net8.0-windows;net10.0</TargetFrameworks>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
@@ -22,12 +22,12 @@
     <!-- pdfSweep 5.x ships only a net461 assembly; it runs on .NET 8 (verified by the smoke test). -->
     <PackageReference Include="itext.pdfsweep" Version="5.0.7" NoWarn="NU1701" />
     <PackageReference Include="PDFtoImage" Version="5.3.0" />
-    <!-- OCR: Tesseract 5 wrapper (Apache-2.0). Its own build targets would copy the x86 and x64
-         natives; only the x64 ones are copied, below. -->
-    <PackageReference Include="Tesseract" Version="5.2.0" ExcludeAssets="build" GeneratePathProperty="true" />
   </ItemGroup>
 
   <ItemGroup Condition="'$(TargetFramework)' == 'net8.0-windows'">
+    <!-- OCR: Tesseract 5 wrapper (Apache-2.0). Its own build targets would copy the x86 and x64
+         natives; only the x64 ones are copied, below. -->
+    <PackageReference Include="Tesseract" Version="5.2.0" ExcludeAssets="build" GeneratePathProperty="true" />
     <!-- Tesseract and Leptonica natives go to x64\ next to the exe; the installer ships them there too. -->
     <None Include="$(PkgTesseract)\x64\tesseract50.dll" Link="x64\tesseract50.dll" CopyToOutputDirectory="PreserveNewest" ExcludeFromSingleFile="true" Visible="false" />
     <None Include="$(PkgTesseract)\x64\leptonica-1.82.0.dll" Link="x64\leptonica-1.82.0.dll" CopyToOutputDirectory="PreserveNewest" ExcludeFromSingleFile="true" Visible="false" />
