@@ -72,10 +72,13 @@ public sealed class HomePage : ContentPage
         return card;
     }
 
-    public static async Task ShowDscMessage(Page page)
+    public static Task ShowDscMessage(Page page) => ShowPcOnly(page, "Multi-Sign (DSC)", "Signing with a USB DSC token");
+
+    /// <summary>For the things only the Windows app does: says so and offers the Store page.</summary>
+    public static async Task ShowPcOnly(Page page, string title, string what)
     {
-        var go = await page.DisplayAlertAsync("Multi-Sign (DSC)",
-            "Signing with a USB DSC token needs the desktop version of PB&J Studio for Windows, free on the Microsoft Store.",
+        var go = await page.DisplayAlertAsync(title,
+            what + " is available only in the PC version of PB&J Studio for Windows, free on the Microsoft Store.",
             "Open Microsoft Store", "Close");
         if (go) await Launcher.OpenAsync(StoreUrl);
     }

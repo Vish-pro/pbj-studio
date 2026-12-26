@@ -20,8 +20,7 @@ public sealed class ScanPage : ContentPage
     {
         public required string File;
         public required string Thumb;
-        public int Crop;
-        public int CropCount = 1;
+        public PageQuad? Crop; // corners set by hand, as shares of the picture; null: found automatically
     }
 
     private readonly List<Shot> _shots = [];
@@ -39,10 +38,9 @@ public sealed class ScanPage : ContentPage
     };
     private readonly ActivityIndicator _previewing = new() { Color = Colors.White, WidthRequest = 36, HeightRequest = 36, HorizontalOptions = LayoutOptions.Center, VerticalOptions = LayoutOptions.Center, InputTransparent = true };
     private readonly Label _note = new() { TextColor = Ui.Soft, FontSize = 13, HorizontalTextAlignment = TextAlignment.Center };
-    private readonly Label _cropText = new() { TextColor = Colors.White, FontSize = 14, HorizontalTextAlignment = TextAlignment.Center, VerticalOptions = LayoutOptions.Center };
-    private readonly Grid _cropBar = new() { ColumnDefinitions = [new(GridLength.Auto), new(GridLength.Star), new(GridLength.Auto)], IsVisible = false };
     private readonly HorizontalStackLayout _strip = new() { Spacing = 8, Padding = new Thickness(12, 4) };
-    private readonly Grid _editRow = new() { ColumnDefinitions = [new(), new(), new(), new()], ColumnSpacing = 8, Padding = new Thickness(12, 0), IsVisible = false };
+    private readonly Grid _editRow = new() { ColumnDefinitions = [new(), new(), new()], ColumnSpacing = 8, Padding = new Thickness(12, 0), IsVisible = false };
+    private readonly Grid _orderRow = new() { ColumnDefinitions = [new(), new()], ColumnSpacing = 8, Padding = new Thickness(12, 0), IsVisible = false };
     private readonly Button[] _modes = [ModeButton("Colour"), ModeButton("Grey"), ModeButton("Black & white")];
     private readonly Switch _ocr = new() { OnColor = Colors.Gray, ThumbColor = Colors.White };
     private readonly Button _take = Ui.Solid("Take photo");
@@ -64,18 +62,11 @@ public sealed class ScanPage : ContentPage
         top.Add(Ui.IconButton("Back", "Back", LeaveAsync), 0);
         top.Add(new Label { Text = "Scan with camera", TextColor = Colors.White, FontSize = 18, VerticalOptions = LayoutOptions.Center }, 1);
 
-        var previous = Ui.Outline("Previous crop");
-        var next = Ui.Outline("Next crop");
-        previous.FontSize = next.FontSize = 13;
-        previous.Clicked += (_, _) => StepCrop(-1);
-        next.Clicked += (_, _) => StepCrop(1);
-        _cropBar.Padding = new Thickness(12, 0);
-        _cropBar.Add(previous, 0); _cropBar.Add(_cropText, 1); _cropBar.Add(next, 2);
-
-        _editRow.Add(SmallButton("Move left", () => Move(-1)), 0);
+        _editRow.Add(SmallButton("Crop", () => _ = Guard(CropAsync)), 0);
         _editRow.Add(SmallButton("Rotate", () => _ = Guard(RotateAsync)), 1);
         _editRow.Add(SmallButton("Delete", Delete), 2);
-        _editRow.Add(SmallButton("Move right", () => Move(1)), 3);
+        _orderRow.Add(SmallButton("Move earlier", () => Move(-1)), 0);
+        _orderRow.Add(SmallButton("Move later", () => Move(1)), 1);
 
         var modes = new Grid { ColumnDefinitions = [new(), new(), new()], ColumnSpacing = 8, Padding = new Thickness(12, 0) };
         for (var i = 0; i < _modes.Length; i++)
@@ -97,7 +88,7 @@ public sealed class ScanPage : ContentPage
             Content = new VerticalStackLayout
             {
                 Spacing = 10, Padding = new Thickness(0, 10),
-                Children = { picture, _note, _cropBar, new ScrollView { Orientation = ScrollOrientation.Horizontal, Content = _strip }, _editRow, modes, ocrRow },
+                Children = { picture, _note, _editRow, new ScrollView { Orientation = ScrollOrientation.Horizontal, Content = _strip }, _orderRow, modes, ocrRow },
             },
         };
 
@@ -283,10 +274,21 @@ public sealed class ScanPage : ContentPage
                 Refresh();
                 return ShowPreviewAsync();
             });
+            var shot = _shots[i];
+            var drag = new DragGestureRecognizer();
+            drag.DragStarting += (_, e) => e.Data.Properties["shot"] = shot;
+            var drop = new DropGestureRecognizer();
+            drop.Drop += (_, e) =>
+            {
+                if (e.Data.Properties.TryGetValue("shot", out var moved) && moved is Shot from) Dispatcher.Dispatch(() => MoveTo(from, index));
+            };
+            frame.GestureRecognizers.Add(drag);
+            frame.GestureRecognizers.Add(drop);
             _strip.Children.Add(frame);
         }
         var any = _shots.Count > 0;
         _editRow.IsVisible = any;
+        _orderRow.IsVisible = _shots.Count > 1;
         _empty.IsVisible = !any;
         _make.IsEnabled = any;
         _make.Opacity = any ? 1 : .4;
@@ -302,6 +304,45 @@ public sealed class ScanPage : ContentPage
         _selected = to;
         _saved = false;
         Refresh();
+    }
+
+    private void MoveTo(Shot shot, int to)
+    {
+        var at = _shots.IndexOf(shot);
+        if (_busy || at < 0 || to >= _shots.Count || at == to) return;
+        _shots.RemoveAt(at);
+        _shots.Insert(to, shot);
+        _selected = to;
+        _saved = false;
+        Refresh();
+        _ = ShowPreviewAsync();
+    }
+
+    /// <summary>Lets the user drag the four corners of the page on the selected picture.</summary>
+    private async Task CropAsync()
+    {
+        if (_selected < 0 || _selected >= _shots.Count) return;
+        var shot = _shots[_selected];
+        var start = shot.Crop;
+        if (start is null)
+        {
+            ShowOverlay("Finding the page...", cancel: false);
+            start = await Task.Run(() =>
+            {
+                var picture = ScanImageOps.Load(shot.File, 1600);
+                var found = ScanCleaner.CropVariants(picture)[0].Quad;
+                PointD Share(PointD p) => new(p.X / picture.Width, p.Y / picture.Height);
+                return new PageQuad(Share(found.TopLeft), Share(found.TopRight), Share(found.BottomRight), Share(found.BottomLeft));
+            });
+            _overlay.IsVisible = false;
+        }
+        var page = new CropPage(shot.File, start);
+        await Navigation.PushModalAsync(page);
+        var chosen = await page.Result;
+        if (chosen is null) return;
+        shot.Crop = chosen;
+        _saved = false;
+        _ = ShowPreviewAsync();
     }
 
     private void Delete()
@@ -334,7 +375,11 @@ public sealed class ScanPage : ContentPage
             });
             shot.File = file;
             shot.Thumb = thumb;
-            shot.Crop = 0; // the crop choices are different after turning
+            if (shot.Crop is { } q) // the hand-set corners turn with the picture
+            {
+                static PointD Turned(PointD p) => new(1 - p.Y, p.X);
+                shot.Crop = new PageQuad(Turned(q.BottomLeft), Turned(q.TopLeft), Turned(q.TopRight), Turned(q.BottomRight));
+            }
             _saved = false;
         }
         finally { _previewGate.Release(); }
@@ -359,15 +404,6 @@ public sealed class ScanPage : ContentPage
 
     // ------------------------------------------------------------------ preview
 
-    private void StepCrop(int by)
-    {
-        if (_selected < 0) return;
-        var shot = _shots[_selected];
-        shot.Crop = (shot.Crop + by + shot.CropCount) % shot.CropCount;
-        _saved = false;
-        _ = ShowPreviewAsync();
-    }
-
     private async Task ShowPreviewAsync()
     {
         var version = ++_previewVersion;
@@ -375,14 +411,13 @@ public sealed class ScanPage : ContentPage
         {
             _preview.Source = null;
             _note.Text = "";
-            _cropBar.IsVisible = false;
             _previewing.IsRunning = false;
             return;
         }
         var shot = _shots[_selected];
         _previewing.IsRunning = true;
         var crop = shot.Crop;
-        var options = new ScanCleanOptions { Mode = _mode, CropFor = _ => crop };
+        var options = new ScanCleanOptions { Mode = _mode, ManualCropFor = _ => crop };
         await _previewGate.WaitAsync(); // one picture in memory at a time
         try
         {
@@ -394,17 +429,13 @@ public sealed class ScanPage : ContentPage
             });
             if (version != _previewVersion) return;
             _preview.Source = ImageSource.FromStream(() => new MemoryStream(png));
-            shot.CropCount = Math.Max(1, page.CropCount);
-            shot.Crop = Math.Clamp(shot.Crop, 0, shot.CropCount - 1);
-            _cropText.Text = $"Crop {shot.Crop + 1} of {shot.CropCount}\n{page.CropName}";
-            _cropBar.IsVisible = shot.CropCount > 1;
-            _note.Text = page.EdgesFound ? "Edges wrong? Try another crop." : "No page edge found. The whole picture is used.";
+            _note.Text = (page.EdgesFound ? "Edges wrong? Tap Crop." : "No page edge found. Tap Crop to set it.")
+                + (_shots.Count > 1 ? " Hold a small page and drag to reorder." : "");
         }
         catch (Exception ex)
         {
             if (version != _previewVersion) return;
             _preview.Source = null;
-            _cropBar.IsVisible = false;
             _note.Text = "This picture cannot be shown: " + ex.Message;
         }
         finally
@@ -434,7 +465,7 @@ public sealed class ScanPage : ContentPage
         var options = new ScanCleanOptions
         {
             Mode = _mode,
-            CropFor = file => crops.GetValueOrDefault(file),
+            ManualCropFor = file => crops.GetValueOrDefault(file),
             MakeSearchable = CanMakeSearchable && _ocr.IsToggled,
         };
         var output = await Recent.NewFile($"Scan {DateTime.Now:d MMM yyyy}.pdf", add: false);

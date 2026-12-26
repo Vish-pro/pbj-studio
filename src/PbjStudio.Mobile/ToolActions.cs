@@ -195,6 +195,20 @@ public sealed class ToolActions
         await Apply("Password removed.", (i, o, _) => PdfSecurityOps.Decrypt(i, o, pw), null, true);
     }
 
+    public async Task LimitUse()
+    {
+        if (PdfInfoReader.IsEncrypted(_doc.Path)) { await _owner.DisplayAlertAsync("Limit use", "This PDF already has a password. Remove it first (Unlock).", "OK"); return; }
+        const string print = "Block printing", copy = "Block copying text", edit = "Block editing", all = "Block all three";
+        var choice = await _owner.DisplayActionSheetAsync("The PDF still opens without a password", "Cancel", null, print, copy, edit, all);
+        if (choice is not (print or copy or edit or all)) return;
+        var pw = await Ask.TextAsync(_owner, "Owner password", "Needed later to lift the limit. Keep it safe.", "Next", password: true);
+        if (string.IsNullOrEmpty(pw)) return;
+        var again = await Ask.TextAsync(_owner, "Owner password", "Type the same password again.", "OK", password: true);
+        if (again != pw) { await _owner.DisplayAlertAsync("Limit use", "The two passwords are not the same.", "OK"); return; }
+        await Apply("Limit added. Share or save the PDF to keep it.", (i, o, p) =>
+            PdfSecurityOps.Encrypt(i, o, null, pw, choice != print && choice != all, choice != copy && choice != all, choice != edit && choice != all, p), pw, true);
+    }
+
     public async Task HiddenInfo()
     {
         var r = await Task.Run(() => PdfSanitizeOps.FindHiddenInfo(_doc.Path, _doc.Password));

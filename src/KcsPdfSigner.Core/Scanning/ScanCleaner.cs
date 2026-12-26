@@ -53,6 +53,12 @@ public sealed class ScanCleanOptions
     /// <summary>Which crop to use for a picture file (index into <see cref="ScanCleaner.CropVariants"/>); null or 0 means the best.</summary>
     public Func<string, int>? CropFor { get; init; }
 
+    /// <summary>
+    /// Corners the user set for a picture file, as shares of its width and height (0 to 1). When given,
+    /// they are used instead of <see cref="CropFor"/>.
+    /// </summary>
+    public Func<string, PageQuad?>? ManualCropFor { get; init; }
+
     /// <summary>A4 margin in points around the picture.</summary>
     public double MarginPoints { get; init; } = 0;
 
@@ -121,7 +127,7 @@ public static class ScanCleaner
         // A page is at most 297 mm: 11.7 in. The source needs no more detail than about twice the result.
         var needed = (int)Math.Min(MaxSourceSide, Math.Max(1200, dpi * 11.7 * 2.2));
         using var picture = new DisposableRaster(ScanImageOps.Load(path, needed));
-        return Clean(picture.Value, options, dpi, options.CropFor?.Invoke(path) ?? 0);
+        return Clean(picture.Value, options, dpi, options.CropFor?.Invoke(path) ?? 0, options.ManualCropFor?.Invoke(path));
     }
 
     private sealed class DisposableRaster(Raster value) : IDisposable
@@ -174,7 +180,7 @@ public static class ScanCleaner
     }
 
     /// <summary>Cleans a picture already in memory at the given page resolution.</summary>
-    public static CleanedPage Clean(Raster source, ScanCleanOptions options, int dpi, int cropIndex = 0)
+    public static CleanedPage Clean(Raster source, ScanCleanOptions options, int dpi, int cropIndex = 0, PageQuad? manual = null)
     {
         ArgumentNullException.ThrowIfNull(source);
         var mode = options.Mode;
@@ -185,7 +191,16 @@ public static class ScanCleaner
         var edgesFound = false;
         var cropName = "Whole picture";
         var cropCount = 1;
-        if (options.FindPageEdges)
+        if (manual is not null)
+        {
+            var w = source.Width;
+            var h = source.Height;
+            PointD At(PointD p) => new(Math.Clamp(p.X, 0, 1) * w, Math.Clamp(p.Y, 0, 1) * h);
+            quad = new PageQuad(At(manual.TopLeft), At(manual.TopRight), At(manual.BottomRight), At(manual.BottomLeft));
+            edgesFound = true;
+            cropName = "Your crop";
+        }
+        else if (options.FindPageEdges)
         {
             var variants = CropVariants(source);
             var chosen = variants[Math.Clamp(cropIndex, 0, variants.Count - 1)];

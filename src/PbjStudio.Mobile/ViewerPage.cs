@@ -52,6 +52,8 @@ public sealed class ViewerPage : ContentPage, IInlineAsk
     private string _tool = "View", _armed = "";
     private readonly Dictionary<string, Border> _armTiles = [];
     private int _pageCount, _colour, _toastToken, _jobs;
+    private Border _readTile = null!;
+    private CancellationTokenSource? _reading;
     private bool _loaded, _barsHidden, _asking;
     private readonly SortedSet<int> _selected = [];
     private (int Page, IReadOnlyList<RectangleF> Boxes, string Text)? _text;
@@ -353,6 +355,9 @@ public sealed class ViewerPage : ContentPage, IInlineAsk
         }
         Add(Ui.Tile("Save copy", "Download", async () => { await ShowPanel(false); await SaveAsync(); }, 92));
         Add(Ui.Tile("Share", "Share", async () => { await ShowPanel(false); await ShareAsync(); }, 92));
+        Add(Ui.Tile("Print", "Print", async () => { await ShowPanel(false); await PrintAsync(); }, 92));
+        _readTile = Ui.Tile("Read aloud", "Speak", async () => { await ShowPanel(false); await ReadAloudAsync(); }, 92);
+        Add(_readTile);
         _nightTile = Ui.Tile("Night", "Moon", async () => { _canvas.Night = !_canvas.Night; Ui.SetOn(_nightTile, _canvas.Night); await ShowPanel(false); }, 92);
         Add(_nightTile);
         Add(Ui.Tile("Signatures", "SigValid", async () => { await ShowPanel(false); await _line; await Navigation.PushAsync(new SignaturesPage(_doc.Path, _doc.Password)); }, 92));
@@ -427,12 +432,14 @@ public sealed class ViewerPage : ContentPage, IInlineAsk
             case "Comment":
                 ArmTile("Highlight", "Highlight"); ArmTile("Underline", "Underline"); ArmTile("Strike", "Strike");
                 ArmTile("Pen", "Pen"); ArmTile("Note", "Comment"); ArmTile("Box", "Box");
+                PcOnly("Stamp", "Check", "Adding stamps"); PcOnly("Shapes", "Box", "Drawing circles, lines and arrows");
                 _barItems.Children.Add(ColourTile());
                 Bar("List", "Thumbnails", ListCommentsAsync);
                 Bar("Flatten", "Flatten", () => Do(() => _act.Apply("Comments are now part of the page.", (i, o, p) => PdfAnnotationOps.Flatten(i, o, p))));
                 break;
             case "Edit":
                 ArmTile("Text", "Text");
+                PcOnly("Picture", "Image", "Adding a picture to a page");
                 Bar("Header", "Header", () => Do(_act.Header)); Bar("Footer", "Footer", () => Do(_act.Footer));
                 Bar("Page no.", "PageNo", () => Do(_act.PageNumbers)); Bar("Watermark", "Watermark", () => Do(_act.Watermark));
                 break;
@@ -454,6 +461,7 @@ public sealed class ViewerPage : ContentPage, IInlineAsk
                 break;
             case "Protect":
                 Bar("Lock", "Lock", () => Do(_act.AddPassword)); Bar("Unlock", "Shield", () => Do(_act.RemovePassword)); Bar("Hidden info", "Info", () => Do(_act.HiddenInfo), 78);
+                Bar("Limit", "Lock", () => Do(_act.LimitUse));
                 break;
             case "Export":
                 Bar("Pictures", "Image", () => Do(_act.ExportImages)); Bar("Text", "Text", () => Do(_act.ExportText));
@@ -462,6 +470,13 @@ public sealed class ViewerPage : ContentPage, IInlineAsk
         }
         foreach (var (name, tile) in _armTiles) Ui.SetOn(tile, name == _armed);
         _bar.IsVisible = _tool != "View" && !_panel.IsVisible;
+    }
+
+    private void PcOnly(string name, string icon, string what)
+    {
+        var tile = Ui.Tile(name, icon, () => HomePage.ShowPcOnly(this, name, what), 66);
+        tile.Opacity = .4;
+        _barItems.Children.Add(tile);
     }
 
     private void Bar(string text, string icon, Func<Task> action, double width = 66) => _barItems.Children.Add(Ui.Tile(text, icon, action, width));
@@ -683,6 +698,66 @@ public sealed class ViewerPage : ContentPage, IInlineAsk
             Say("Saved to your phone.");
         }
         catch (Exception ex) { await DisplayAlertAsync("Could not save", ex.Message, "OK"); }
+    }
+
+    private async Task PrintAsync()
+    {
+        await _line; // the changes being made are part of the print
+        try
+        {
+            var bytes = await Task.Run(() =>
+                PdfPermissions.Inspect(_doc.Path, _doc.Password).AllowsPrinting
+                    ? PdfPrintPrep.ForPrinting(File.ReadAllBytes(_doc.Path), _doc.Password)
+                    : null);
+            if (bytes is null) { await DisplayAlertAsync("Print", "The owner of this PDF does not allow printing.", "OK"); return; }
+#if ANDROID
+            var manager = (Android.Print.PrintManager)Platform.CurrentActivity!.GetSystemService(Android.Content.Context.PrintService)!;
+            var name = Path.GetFileName(_doc.Path);
+            manager.Print(name, new PdfPrintJob(name, bytes), null);
+#endif
+        }
+        catch (Exception ex) { await DisplayAlertAsync("Print", ex.Message, "OK"); }
+    }
+
+    private async Task ReadAloudAsync()
+    {
+        if (_reading is not null) { _reading.Cancel(); return; }
+        using var stop = _reading = new CancellationTokenSource();
+        var label = (Label)((VerticalStackLayout)_readTile.Content!).Children[1];
+        label.Text = "Stop reading";
+        Ui.SetOn(_readTile, true);
+        try
+        {
+            await _line;
+            var spoke = false;
+            for (var page = Math.Max(1, _canvas.CurrentPage); page <= _pageCount; page++)
+            {
+                var number = page;
+                var text = await Task.Run(() => PdfTextSearch.ExtractText(_doc.Path, number, _doc.Password), stop.Token);
+                // The phone's voice takes a limited amount at a time.
+                foreach (var part in text.Chunk(3000).Select(c => new string(c)).Where(t => !string.IsNullOrWhiteSpace(t)))
+                {
+                    stop.Token.ThrowIfCancellationRequested();
+                    spoke = true;
+                    await TextToSpeech.Default.SpeakAsync(part, cancelToken: stop.Token);
+                }
+            }
+            if (!spoke) await DisplayAlertAsync("Read aloud", "There is no text to read from here on. For a scanned PDF, use OCR first.", "OK");
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) { await DisplayAlertAsync("Read aloud", ex.Message, "OK"); }
+        finally
+        {
+            _reading = null;
+            label.Text = "Read aloud";
+            Ui.SetOn(_readTile, false);
+        }
+    }
+
+    protected override void OnDisappearing()
+    {
+        _reading?.Cancel();
+        base.OnDisappearing();
     }
 
     private async Task ShareAsync()
