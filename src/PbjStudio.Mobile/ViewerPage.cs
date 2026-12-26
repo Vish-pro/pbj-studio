@@ -704,11 +704,13 @@ public sealed class ViewerPage : ContentPage, IInlineAsk
         if (_doc.Dirty)
         {
             const string save = "Save a copy to my phone", share = "Share it", keep = "Keep it in PB&J Studio only";
-            switch (await DisplayActionSheetAsync("You changed this PDF", "Stay here", null, save, share, keep))
+            const string discard = "Go back without my changes";
+            switch (await DisplayActionSheetAsync("You changed this PDF", "Stay here", null, save, share, keep, discard))
             {
                 case save: await SaveAsync(); if (_doc.Dirty) return; break;
                 case share: await ShareAsync(); return;
                 case keep: break;
+                case discard: while (_doc.CanUndo) _doc.Undo(); break;
                 default: return;
             }
         }

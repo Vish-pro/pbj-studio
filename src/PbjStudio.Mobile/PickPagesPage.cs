@@ -70,8 +70,7 @@ public sealed class PickPagesPage : ContentPage
     private readonly Grid _pickView = new() { RowDefinitions = [new(GridLength.Auto), new(GridLength.Auto), new(GridLength.Star)], RowSpacing = 8 };
     private readonly Grid _newView = new() { RowDefinitions = [new(GridLength.Auto), new(GridLength.Star), new(GridLength.Auto)], RowSpacing = 8, IsVisible = false };
     private readonly HorizontalStackLayout _files = new() { Spacing = 8 };
-    private readonly Grid _rangeRow = new() { ColumnDefinitions = [new(GridLength.Star), new(GridLength.Auto), new(GridLength.Auto)], ColumnSpacing = 8, IsVisible = false };
-    private readonly Entry _range = new() { Placeholder = "Or type pages: 3-5, 9", TextColor = Colors.White, PlaceholderColor = Ui.Soft, BackgroundColor = Ui.Panel, FontSize = 16, Keyboard = Keyboard.Plain };
+    private readonly Grid _fileRow = new() { IsVisible = false };
     private readonly CollectionView _pages;
     private readonly Label _newHint = new() { TextColor = Ui.Soft, FontSize = 14 };
     private readonly Button _save = Ui.Solid("Save new PDF");
@@ -100,17 +99,15 @@ public sealed class PickPagesPage : ContentPage
         var filesRow = new Grid { ColumnDefinitions = [new(GridLength.Auto), new(GridLength.Star)], ColumnSpacing = 8 };
         filesRow.Add(add, 0);
         filesRow.Add(new ScrollView { Orientation = ScrollOrientation.Horizontal, Content = _files }, 1);
-        var addRange = Ui.Outline("Add");
         var drop = Ui.Outline("Remove file");
         drop.FontSize = 13;
-        addRange.Clicked += async (_, _) => await Guard(AddRangeAsync);
         drop.Clicked += async (_, _) => await Guard(RemoveFileAsync);
-        _range.Completed += async (_, _) => await Guard(AddRangeAsync);
-        _rangeRow.Add(_range, 0); _rangeRow.Add(addRange, 1); _rangeRow.Add(drop, 2);
+        drop.HorizontalOptions = LayoutOptions.End;
+        _fileRow.Add(drop);
         _pages = Thumbs(PageCell);
         _pages.EmptyView = new Label { Text = "Tap \"Add PDFs\" and choose your files. Then tap the pages you want, in the order you want them.", TextColor = Ui.Soft, FontSize = 16, HorizontalTextAlignment = TextAlignment.Center, Margin = 24 };
         _pickView.Padding = new Thickness(12, 8, 12, 0);
-        _pickView.Add(filesRow, 0, 0); _pickView.Add(_rangeRow, 0, 1); _pickView.Add(_pages, 0, 2);
+        _pickView.Add(filesRow, 0, 0); _pickView.Add(_fileRow, 0, 1); _pickView.Add(_pages, 0, 2);
 
         // 2. the new PDF
         var picked = Thumbs(PickCell);
@@ -319,7 +316,7 @@ public sealed class PickPagesPage : ContentPage
             chip.Clicked += (_, _) => Show(file);
             _files.Children.Add(chip);
         }
-        _rangeRow.IsVisible = source is not null;
+        _fileRow.IsVisible = source is not null;
         if (_pages.ItemsSource != source?.Pages) _pages.ItemsSource = source?.Pages;
         Refresh();
     }
@@ -340,22 +337,6 @@ public sealed class PickPagesPage : ContentPage
     {
         _picks.Add(new Pick { Page = page });
         _saved = false;
-        Refresh();
-    }
-
-    private async Task AddRangeAsync()
-    {
-        if (_current is not { } source) return;
-        if (string.IsNullOrWhiteSpace(_range.Text))
-        {
-            await DisplayAlertAsync("Multiple PDFs", "Type the page numbers first, for example 3-5, 9.", "OK");
-            return;
-        }
-        var numbers = Doc.ParsePages(_range.Text, source.Pages.Count);
-        foreach (var n in numbers) _picks.Add(new Pick { Page = source.Pages[n - 1] });
-        _saved = _picks.Count == 0;
-        _range.Text = "";
-        Ui.HideKeyboard();
         Refresh();
     }
 

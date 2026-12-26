@@ -42,7 +42,7 @@ public sealed class ScanPage : ContentPage
     private readonly Label _cropText = new() { TextColor = Colors.White, FontSize = 14, HorizontalTextAlignment = TextAlignment.Center, VerticalOptions = LayoutOptions.Center };
     private readonly Grid _cropBar = new() { ColumnDefinitions = [new(GridLength.Auto), new(GridLength.Star), new(GridLength.Auto)], IsVisible = false };
     private readonly HorizontalStackLayout _strip = new() { Spacing = 8, Padding = new Thickness(12, 4) };
-    private readonly Grid _editRow = new() { ColumnDefinitions = [new(), new(), new()], ColumnSpacing = 8, Padding = new Thickness(12, 0), IsVisible = false };
+    private readonly Grid _editRow = new() { ColumnDefinitions = [new(), new(), new(), new()], ColumnSpacing = 8, Padding = new Thickness(12, 0), IsVisible = false };
     private readonly Button[] _modes = [ModeButton("Colour"), ModeButton("Grey"), ModeButton("Black & white")];
     private readonly Switch _ocr = new() { OnColor = Colors.Gray, ThumbColor = Colors.White };
     private readonly Button _take = Ui.Solid("Take photo");
@@ -73,8 +73,9 @@ public sealed class ScanPage : ContentPage
         _cropBar.Add(previous, 0); _cropBar.Add(_cropText, 1); _cropBar.Add(next, 2);
 
         _editRow.Add(SmallButton("Move left", () => Move(-1)), 0);
-        _editRow.Add(SmallButton("Delete", Delete), 1);
-        _editRow.Add(SmallButton("Move right", () => Move(1)), 2);
+        _editRow.Add(SmallButton("Rotate", () => _ = Guard(RotateAsync)), 1);
+        _editRow.Add(SmallButton("Delete", Delete), 2);
+        _editRow.Add(SmallButton("Move right", () => Move(1)), 3);
 
         var modes = new Grid { ColumnDefinitions = [new(), new(), new()], ColumnSpacing = 8, Padding = new Thickness(12, 0) };
         for (var i = 0; i < _modes.Length; i++)
@@ -133,6 +134,7 @@ public sealed class ScanPage : ContentPage
     {
         var button = Ui.Outline(text);
         button.FontSize = 13;
+        button.Padding = new Thickness(2, 0);
         button.Clicked += (_, _) => action();
         return button;
     }
@@ -310,6 +312,49 @@ public sealed class ScanPage : ContentPage
         _saved = _shots.Count == 0;
         Refresh();
         _ = ShowPreviewAsync();
+    }
+
+    /// <summary>Turns the selected picture a quarter turn to the right.</summary>
+    private async Task RotateAsync()
+    {
+        if (_selected < 0 || _selected >= _shots.Count) return;
+        var shot = _shots[_selected];
+        // New file names, so the old picture is not shown again from the image cache.
+        var file = Doc.TempFile(".jpg");
+        var thumb = Doc.TempFile(".jpg");
+        ShowOverlay("Rotating...", cancel: false);
+        _previewVersion++;
+        await _previewGate.WaitAsync();
+        try
+        {
+            await Task.Run(() =>
+            {
+                Turn(shot.File, file, 92);
+                Turn(shot.Thumb, thumb, 75);
+            });
+            shot.File = file;
+            shot.Thumb = thumb;
+            shot.Crop = 0; // the crop choices are different after turning
+            _saved = false;
+        }
+        finally { _previewGate.Release(); }
+        _overlay.IsVisible = false;
+        Refresh();
+        _ = ShowPreviewAsync();
+    }
+
+    private static void Turn(string source, string target, int quality)
+    {
+#if ANDROID
+        using var bitmap = Android.Graphics.BitmapFactory.DecodeFile(source) ?? throw new IOException("The picture could not be read.");
+        using var matrix = new Android.Graphics.Matrix();
+        matrix.PostRotate(90);
+        using var turned = Android.Graphics.Bitmap.CreateBitmap(bitmap, 0, 0, bitmap.Width, bitmap.Height, matrix, true)!;
+        using (var stream = File.Create(target))
+            turned.Compress(Android.Graphics.Bitmap.CompressFormat.Jpeg!, quality, stream);
+        turned.Recycle();
+        bitmap.Recycle();
+#endif
     }
 
     // ------------------------------------------------------------------ preview
