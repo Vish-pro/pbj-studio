@@ -31,7 +31,7 @@ public partial class PreferencesDialog : Window
         LargeFileBox.Text = _settings.LargeFileMegabytes.ToString("0.##", CultureInfo.InvariantCulture);
         AskDefaultBox.IsChecked = _settings.AskDefaultPdfApp;
         var isDefault = DefaultPdfApp.IsDefault();
-        DefaultStateText.Text = isDefault ? "PB&J Studio opens your PDF files." : "Another app opens your PDF files now.";
+        DefaultStateText.Text = isDefault ? "PDF Studio opens your PDF files." : "Another app opens your PDF files now.";
         MakeDefaultButton.IsEnabled = !isDefault;
     }
 
@@ -44,7 +44,7 @@ public partial class PreferencesDialog : Window
         catch (Exception ex)
         {
             App.LogError("Opening the default apps page", ex);
-            MessageDialog.Show(this, "Open Windows Settings > Apps > Default apps and choose PB&J Studio for .pdf.", "Preferences");
+            MessageDialog.Show(this, "Open Windows Settings > Apps > Default apps and choose PDF Studio for .pdf.", "Preferences");
         }
     }
 

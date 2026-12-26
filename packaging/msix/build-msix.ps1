@@ -1,4 +1,4 @@
-# Builds dist\PBJStudio-<version>.msix for the Microsoft Store.
+# Builds dist\PDFStudio-<version>.msix for the Microsoft Store.
 # Needs: the protected release build in ..\..\release, the OCR language files in ..\ocr-languages
 # (fetch-ocr-languages.ps1), and Microsoft's build tools unpacked in ..\sdk-buildtools\pkg
 # (NuGet package Microsoft.Windows.SDK.BuildTools) or an installed Windows SDK.
@@ -27,7 +27,7 @@ function Find-Tool([string]$name) {
 $makeappx = Find-Tool 'makeappx.exe'
 $makepri = Find-Tool 'makepri.exe'
 
-foreach ($f in 'PBJStudio.exe', 'x64\tesseract50.dll', 'x64\leptonica-1.82.0.dll') {
+foreach ($f in 'PDFStudio.exe', 'x64\tesseract50.dll', 'x64\leptonica-1.82.0.dll') {
     if (-not (Test-Path (Join-Path $release $f))) { throw "release\$f is missing. Run the protected release build first." }
 }
 foreach ($f in 'eng.traineddata', 'osd.traineddata') {
@@ -37,13 +37,13 @@ foreach ($f in 'eng.traineddata', 'osd.traineddata') {
 $setup = Get-Content (Join-Path $packaging 'setup.iss') -Raw
 if ($setup -notmatch '#define AppVersion "(\d+\.\d+\.\d+)"') { throw 'AppVersion not found in setup.iss.' }
 $version = $Matches[1]
-$built = (Get-Item (Join-Path $release 'PBJStudio.exe')).VersionInfo.ProductVersion
-if (-not $built.StartsWith($version)) { throw "release\PBJStudio.exe is $built but setup.iss says $version. Rebuild the release." }
+$built = (Get-Item (Join-Path $release 'PDFStudio.exe')).VersionInfo.ProductVersion
+if (-not $built.StartsWith($version)) { throw "release\PDFStudio.exe is $built but setup.iss says $version. Rebuild the release." }
 
 # ---- Layout -------------------------------------------------------------------
 if (Test-Path $layout) { Remove-Item $layout -Recurse -Force }
 foreach ($d in '', 'x64', 'tessdata', 'licenses', 'Images') { New-Item -ItemType Directory -Force (Join-Path $layout $d) | Out-Null }
-Copy-Item (Join-Path $release 'PBJStudio.exe') $layout
+Copy-Item (Join-Path $release 'PDFStudio.exe') $layout
 Copy-Item (Join-Path $release 'x64\*.dll') (Join-Path $layout 'x64')
 Copy-Item (Join-Path $languages '*.traineddata') (Join-Path $layout 'tessdata')
 Copy-Item (Join-Path $packaging 'LICENSE.txt') $layout
@@ -94,7 +94,7 @@ if ($LASTEXITCODE -ne 0) { throw 'makepri createconfig failed.' }
 & $makepri new /pr $layout /cf $priConfig /mn (Join-Path $layout 'AppxManifest.xml') /of (Join-Path $layout 'resources.pri') /o | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'makepri new failed.' }
 
-$package = Join-Path $dist "PBJStudio-$version.msix"
+$package = Join-Path $dist "PDFStudio-$version.msix"
 $log = & $makeappx pack /d $layout /p $package /o
 if ($LASTEXITCODE -ne 0) { $log | Select-Object -Last 15; throw 'makeappx pack failed.' }
 

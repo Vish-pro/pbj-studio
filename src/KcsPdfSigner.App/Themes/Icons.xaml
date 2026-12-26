@@ -2,7 +2,7 @@
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
     <!--
-        Original monochrome icons for PB&amp;J Studio, drawn by hand on a 16x16 grid.
+        Original monochrome icons for PDF Studio, drawn by hand on a 16x16 grid.
         Each one is a stroke-only geometry; show it with
             <Path Style="{StaticResource IconPath}" Data="{StaticResource Icon.Open}" />
         so it takes the foreground of whatever hosts it (white normally, black when inverted).

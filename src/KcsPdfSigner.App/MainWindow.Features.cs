@@ -196,7 +196,7 @@ public partial class MainWindow
     private bool ConfirmCloseMany()
     {
         if (!AppSettings.Current.PromptBeforeClosingMultiple || _tabs.Count < 2) return true;
-        return MessageDialog.Show(this, $"Close PB&J Studio and its {_tabs.Count} open documents?",
+        return MessageDialog.Show(this, $"Close PDF Studio and its {_tabs.Count} open documents?",
                    "Close all documents", MessageBoxButton.YesNo, MessageBoxImage.Question)
                == MessageBoxResult.Yes;
     }
@@ -755,7 +755,7 @@ public partial class MainWindow
 
     private void OpenSnapshotForMarkup(BitmapSource picture)
     {
-        var folder = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "PBJ-Snapshots");
+        var folder = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "PDFStudio-Snapshots");
         Directory.CreateDirectory(folder);
         var stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss");
         var png = System.IO.Path.Combine(folder, $"Snapshot-{stamp}.png");
@@ -781,7 +781,7 @@ public partial class MainWindow
         string target;
         try
         {
-            var folder = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "PBJ-WhatsApp");
+            var folder = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "PDFStudio-WhatsApp");
             Directory.CreateDirectory(folder);
             target = System.IO.Path.Combine(folder, _active.Session.FileName);
             _active.Session.SaveCopy(target);

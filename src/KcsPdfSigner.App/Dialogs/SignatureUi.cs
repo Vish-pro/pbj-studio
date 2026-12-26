@@ -75,10 +75,10 @@ public static class SignatureUi
             : "This is not a root certificate. Signatures whose certificate chain passes through it will be treated as trusted.";
 
         var message =
-            $"Trust '{certificate.CommonName}' for checking signatures in PB&J Studio?\n\n{kind}\n\n" +
+            $"Trust '{certificate.CommonName}' for checking signatures in PDF Studio?\n\n{kind}\n\n" +
             Describe(certificate) + "\n\n" +
             "Only trust a certificate you have confirmed is genuine, for example the CCA India root downloaded from cca.gov.in, " +
-            "with the thumbprint compared against the one published there. This affects PB&J Studio only; the Windows " +
+            "with the thumbprint compared against the one published there. This affects PDF Studio only; the Windows " +
             "certificate store is not changed.";
 
         if (MessageDialog.Show(owner, message, "Trust certificate", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK)

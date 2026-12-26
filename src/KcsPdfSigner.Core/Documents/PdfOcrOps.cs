@@ -110,7 +110,7 @@ public static class PdfOcrOps
 #endif
 
     /// <summary>"" when the OCR engine can run here, otherwise a sentence for the user.</summary>
-    public static string CheckEngine() => Engine?.Check() ?? "OCR is not available in this version of PB&J Studio.";
+    public static string CheckEngine() => Engine?.Check() ?? "OCR is not available in this version of PDF Studio.";
 
     private static IOcrEngine PrepareEngine()
     {

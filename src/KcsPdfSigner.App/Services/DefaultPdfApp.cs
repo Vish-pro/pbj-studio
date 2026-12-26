@@ -12,8 +12,8 @@ namespace KcsPdfSigner.App.Services;
 /// </summary>
 public static class DefaultPdfApp
 {
-    private const string ProgId = "PBJStudio.pdf";
-    private const string RegisteredName = "PBJStudio";
+    private const string ProgId = "PDFStudio.pdf";
+    private const string RegisteredName = "PDFStudio";
 
     /// <summary>The app user model id of the Store copy, or null when running as a normal program.</summary>
     public static string? PackagedAppId()
@@ -33,7 +33,7 @@ public static class DefaultPdfApp
             var packaged = PackagedAppId();
             if (packaged is null)
                 return current.Equals(ProgId, StringComparison.OrdinalIgnoreCase)
-                       || current.Equals(@"Applications\PBJStudio.exe", StringComparison.OrdinalIgnoreCase);
+                       || current.Equals(@"Applications\PDFStudio.exe", StringComparison.OrdinalIgnoreCase);
 
             using var key = Registry.ClassesRoot.OpenSubKey(current + @"\Application");
             return string.Equals(key?.GetValue("AppUserModelID") as string, packaged, StringComparison.OrdinalIgnoreCase);
@@ -70,7 +70,7 @@ public static class DefaultPdfApp
         using (var user = Registry.CurrentUser.OpenSubKey(@"Software\RegisteredApplications"))
             if (user?.GetValue(RegisteredName) is not null) return;
         var exe = Environment.ProcessPath;
-        if (exe is null || !exe.EndsWith("PBJStudio.exe", StringComparison.OrdinalIgnoreCase)) return;
+        if (exe is null || !exe.EndsWith("PDFStudio.exe", StringComparison.OrdinalIgnoreCase)) return;
 
         void Set(string path, string? name, string value)
         {
@@ -78,14 +78,14 @@ public static class DefaultPdfApp
             key.SetValue(name, value);
         }
 
-        Set($@"Software\Classes\{ProgId}", null, "PDF Document (PB&J Studio)");
+        Set($@"Software\Classes\{ProgId}", null, "PDF Document (PDF Studio)");
         Set($@"Software\Classes\{ProgId}\DefaultIcon", null, exe + ",0");
         Set($@"Software\Classes\{ProgId}\shell\open\command", null, $"\"{exe}\" \"%1\"");
         Set(@"Software\Classes\.pdf\OpenWithProgids", ProgId, "");
-        Set(@"Software\PBJStudio\Capabilities", "ApplicationName", App.ProductName);
-        Set(@"Software\PBJStudio\Capabilities", "ApplicationDescription", "View, fill, merge, protect and sign PDFs");
-        Set(@"Software\PBJStudio\Capabilities\FileAssociations", ".pdf", ProgId);
-        Set(@"Software\RegisteredApplications", RegisteredName, @"Software\PBJStudio\Capabilities");
+        Set(@"Software\PDFStudio\Capabilities", "ApplicationName", App.ProductName);
+        Set(@"Software\PDFStudio\Capabilities", "ApplicationDescription", "View, fill, merge, protect and sign PDFs");
+        Set(@"Software\PDFStudio\Capabilities\FileAssociations", ".pdf", ProgId);
+        Set(@"Software\RegisteredApplications", RegisteredName, @"Software\PDFStudio\Capabilities");
     }
 
     private static string CurrentProgId()

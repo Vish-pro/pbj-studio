@@ -251,7 +251,7 @@ public sealed class MultiSignatureSigner
             var properties = new SignerProperties()
                 .SetFieldName(fieldName)
                 .SetClaimedSignDate(now.LocalDateTime)
-                .SetSignatureCreator("PB&J Studio");
+                .SetSignatureCreator("PDF Studio");
 
             if (!string.IsNullOrWhiteSpace(options.Reason))
                 properties.SetReason(options.Reason.Trim());

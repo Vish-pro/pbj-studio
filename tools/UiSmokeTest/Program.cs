@@ -130,7 +130,7 @@ string MakeSample(string folder, string name, string title, int pages)
         doc.Add(new Paragraph(title).SetFontSize(20).SetFont(iText.Kernel.Font.PdfFontFactory.CreateFont(iText.IO.Font.Constants.StandardFonts.HELVETICA_BOLD)));
         doc.Add(new Paragraph($"Page {page} of {pages}").SetFontSize(10).SetMarginBottom(18));
         for (var i = 0; i < 9; i++)
-            doc.Add(new Paragraph("This is a sample paragraph used to show how PB&J Studio displays a document. " +
+            doc.Add(new Paragraph("This is a sample paragraph used to show how PDF Studio displays a document. " +
                                   "Replace it with your own text, pages and signatures.").SetFontSize(11).SetMarginBottom(8));
         doc.Add(new Paragraph("Sample Company").SetFontSize(11).SetMarginTop(30));
         doc.Add(new Paragraph("Authorised Signatory").SetFontSize(11));

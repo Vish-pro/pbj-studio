@@ -6,12 +6,12 @@ namespace PbjStudio.Mobile;
 
 /// <summary>
 /// Debug-only remote control for the page canvas, for use over adb:
-/// adb shell am broadcast -a space.truevith.pbjstudio.DBG --es cmd "open work/x.pdf"
+/// adb shell am broadcast -a space.truevith.pdfstudio.DBG --es cmd "open work/x.pdf"
 /// Commands: open &lt;path relative to AppDataDirectory&gt;, page n, zoom s x y, dump. Output goes to logcat tag PBJVIEW.
 /// </summary>
 public class DebugReceiver : BroadcastReceiver
 {
-    public const string Action = "space.truevith.pbjstudio.DBG";
+    public const string Action = "space.truevith.pdfstudio.DBG";
 
     public static void Register(Context context)
     {

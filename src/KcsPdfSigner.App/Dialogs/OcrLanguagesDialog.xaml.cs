@@ -43,7 +43,7 @@ public partial class OcrLanguagesDialog : Window
         InitializeComponent();
         WindowTheme.Apply(this);
         IntroText.Text =
-            "English and page orientation detection always come with PB&J Studio. Add a language to read scans written in it; " +
+            "English and page orientation detection always come with PDF Studio. Add a language to read scans written in it; " +
             "you can tick several together in the OCR tool. Files come from the official Tesseract project (tessdata_fast on github.com) " +
             "and are checked before they are used. Added languages are kept in " + OcrLanguages.UserFolder + ".";
         Closing += OnClosingWindow;
@@ -116,7 +116,7 @@ public partial class OcrLanguagesDialog : Window
             $"Download {language.Name} ({PanelSize(language.SizeBytes)})?\n\n" +
             $"From: {language.Url}\n" +
             $"To: {Path.Combine(OcrLanguages.UserFolder, language.FileName)}\n\n" +
-            "This is the official Tesseract language file. PB&J Studio checks its size and checksum before using it.";
+            "This is the official Tesseract language file. PDF Studio checks its size and checksum before using it.";
         if (MessageDialog.Show(this, question, "Add scan language", MessageBoxButton.YesNo, MessageBoxImage.Question)
             != MessageBoxResult.Yes) return;
 

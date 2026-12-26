@@ -14,8 +14,8 @@ const end = md.indexOf("# Part 2");
 const part1 = md.slice(start, end > start ? end : undefined).replace(/^# Part 1 - /, "# ");
 const body = marked.parse(part1);
 const logo = pathToFileURL(path.join(root, "website", "images", "logo.png")).href;
-const html = `<!doctype html><html><head><meta charset="utf-8"><title>PB&amp;J Studio User Guide: Free PDF Editor and DSC Signer for Windows</title>
-<meta name="author" content="vistaar.space"><meta name="description" content="How to install and use PB&amp;J Studio: Multi-Sign with a USB DSC token, Multiple PDFs, rearrange, split, fill, redact and protect.">
+const html = `<!doctype html><html><head><meta charset="utf-8"><title>PDF Studio User Guide: Free PDF Editor and DSC Signer for Windows</title>
+<meta name="author" content="vistaar.space"><meta name="description" content="How to install and use PDF Studio: Multi-Sign with a USB DSC token, Multiple PDFs, rearrange, split, fill, redact and protect.">
 <style>
 @page{size:A4;margin:18mm 16mm}
 body{font:11pt/1.5 "Segoe UI",Arial,sans-serif;color:#111}
@@ -28,7 +28,7 @@ code{background:#f0f0f0;padding:0 4px;border-radius:3px;font-size:10pt}
 tr,li{break-inside:avoid}
 .foot{margin-top:2em;font-size:9pt;color:#555;border-top:1px solid #ccc;padding-top:6px}
 </style></head><body><img class="logo" src="${logo}">${body}
-<div class="foot">PB&amp;J Studio - free - Built by vistaar.space - pdf.truevith.space - Not affiliated with Adobe.</div></body></html>`;
+<div class="foot">PDF Studio - free - Built by vistaar.space - pdf.truevith.space - Not affiliated with Adobe.</div></body></html>`;
 mkdirSync(path.join(root, "dist"), { recursive: true });
 const htmlPath = path.join(here, "index.html");
 writeFileSync(htmlPath, html);

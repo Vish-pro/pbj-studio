@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- PB&J Studio, Microsoft Store (MSIX) package. build-msix.ps1 fills the {Tokens}. -->
+<!-- PDF Studio, Microsoft Store (MSIX) package. build-msix.ps1 fills the {Tokens}. -->
 <Package
   xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
   xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
@@ -26,7 +26,7 @@
   </Resources>
 
   <Applications>
-    <Application Id="PBJStudio" Executable="PBJStudio.exe" EntryPoint="Windows.FullTrustApplication">
+    <Application Id="PBJStudio" Executable="PDFStudio.exe" EntryPoint="Windows.FullTrustApplication">
       <uap:VisualElements DisplayName="{DisplayName}" BackgroundColor="transparent"
         Description="View, fill, comment, merge, scan, protect and sign PDFs, including signing many places with a USB DSC token."
         Square150x150Logo="Images\Square150x150Logo.png" Square44x44Logo="Images\Square44x44Logo.png">

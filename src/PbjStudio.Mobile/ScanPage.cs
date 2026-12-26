@@ -152,7 +152,7 @@ public sealed class ScanPage : ContentPage
         try { await job(); }
         catch (PermissionException)
         {
-            if (await DisplayAlertAsync("Permission needed", "PB&J Studio needs permission to use the camera or your pictures. Allow it in the phone's settings.", "Open settings", "Close"))
+            if (await DisplayAlertAsync("Permission needed", "PDF Studio needs permission to use the camera or your pictures. Allow it in the phone's settings.", "Open settings", "Close"))
                 AppInfo.Current.ShowSettingsUI();
         }
         catch (OperationCanceledException) { }

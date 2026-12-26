@@ -32,7 +32,7 @@ from PIL import Image
 import imageio_ffmpeg
 
 BRAND = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
-LOCKUP = os.path.join(BRAND, 'logo-source', 'logo-lockup-v2.png')
+LOCKUP = os.path.join(BRAND, 'logo-source', 'logo-lockup-v3.png')
 
 DW, DH = 1080.0, 720.0          # design space (3:2, same as the lockup)
 N = 200                         # points per contour

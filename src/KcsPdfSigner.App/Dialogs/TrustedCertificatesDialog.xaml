@@ -15,7 +15,7 @@
             <StackPanel>
                 <TextBlock Text="Certificates trusted for checking signatures" FontWeight="SemiBold" FontSize="15" />
                 <TextBlock TextWrapping="Wrap" Margin="0,6,0,0" Opacity="0.85"
-                           Text="PB&amp;J Studio trusts the certificates in the Windows certificate store plus the ones listed here. Indian DSC signatures lead to a CCA India root, which Windows usually does not include, so they show 'validity unknown' until you add that root here. Download the root only from cca.gov.in and compare its thumbprint. This list is used by PB&amp;J Studio only; Windows is not changed." />
+                           Text="PDF Studio trusts the certificates in the Windows certificate store plus the ones listed here. Indian DSC signatures lead to a CCA India root, which Windows usually does not include, so they show 'validity unknown' until you add that root here. Download the root only from cca.gov.in and compare its thumbprint. This list is used by PDF Studio only; Windows is not changed." />
             </StackPanel>
         </Border>
 

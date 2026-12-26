@@ -3,7 +3,7 @@ using KcsPdfSigner.App.Services;
 
 namespace KcsPdfSigner.App.Dialogs;
 
-/// <summary>Asks at start-up whether PB&amp;J Studio should open PDF files (see <see cref="DefaultPdfApp"/>).</summary>
+/// <summary>Asks at start-up whether PDF Studio should open PDF files (see <see cref="DefaultPdfApp"/>).</summary>
 public partial class DefaultAppDialog : Window
 {
     public DefaultAppDialog()
@@ -32,7 +32,7 @@ public partial class DefaultAppDialog : Window
         catch (Exception ex)
         {
             App.LogError("Opening the default apps page", ex);
-            MessageDialog.Show(owner, "Open Windows Settings > Apps > Default apps and choose PB&J Studio for .pdf.",
+            MessageDialog.Show(owner, "Open Windows Settings > Apps > Default apps and choose PDF Studio for .pdf.",
                 App.ProductName);
         }
     }

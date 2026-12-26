@@ -12,7 +12,7 @@ namespace KcsPdfSigner.App.Services;
 public static class SingleInstance
 {
     private const string Activate = "*ACTIVATE*";
-    private static readonly string PipeName = "PBJStudio.Open." + Environment.UserName;
+    private static readonly string PipeName = "PDFStudio.Open." + Environment.UserName;
     private static Mutex? _mutex;
 
     /// <summary>True when this is the first copy running for this user.</summary>
@@ -21,7 +21,7 @@ public static class SingleInstance
         // Developers and tests can run extra copies side by side: set PBJ_ALLOW_MULTIPLE=1.
         if (Environment.GetEnvironmentVariable("PBJ_ALLOW_MULTIPLE") == "1") return true;
 
-        _mutex = new Mutex(true, @"Local\PBJStudio.Instance." + Environment.UserName, out var created);
+        _mutex = new Mutex(true, @"Local\PDFStudio.Instance." + Environment.UserName, out var created);
         return created;
     }
 
@@ -89,7 +89,7 @@ public static class SingleInstance
         })
         {
             IsBackground = true,
-            Name = "PBJ single-instance pipe"
+            Name = "PDF Studio single-instance pipe"
         };
         thread.Start();
     }

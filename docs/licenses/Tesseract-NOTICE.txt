@@ -1,4 +1,4 @@
-PB&J Studio - OCR (text recognition) components: notices
+PDF Studio - OCR (text recognition) components: notices
 ========================================================
 
 The OCR tool ("Make a scanned PDF searchable") uses the open-source components below. They are
@@ -31,13 +31,13 @@ not changed. Each keeps its own licence; the full texts follow at the end of thi
    - LibTIFF 4.4.0, Copyright (c) 1988-1997 Sam Leffler, Copyright (c) 1991-1997 Silicon Graphics, Inc.
      (LibTIFF licence)
 
-4. Tesseract for .NET wrapper 5.2.0 (Tesseract.dll, inside PBJStudio.exe)
+4. Tesseract for .NET wrapper 5.2.0 (Tesseract.dll, inside PDFStudio.exe)
    Copyright 2012-2020 Charles Weld
    https://github.com/charlesw/tesseract
    Licence: Apache License, Version 2.0 (full text below).
 
 The Tesseract and Leptonica libraries need the Microsoft Visual C++ 2015-2022 Redistributable (x64),
-which is part of most Windows PCs. It is not included with PB&J Studio.
+which is part of most Windows PCs. It is not included with PDF Studio.
 
 
 ------------------------------------------------------------------------------------------------

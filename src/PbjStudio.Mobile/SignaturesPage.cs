@@ -234,7 +234,7 @@ public sealed class SignaturesPage : ContentPage
             _list.Children.Add(ReportUi.Text(
                 "On this phone the signer's identity is checked only against the certificates Android already trusts. " +
                 "Many Indian DSC certificates are not among them, so a good signature can show as unknown. " +
-                "For a full check with your own trusted certificates, use PB&J Studio on your computer.", 12, color: Ui.Soft));
+                "For a full check with your own trusted certificates, use PDF Studio on your computer.", 12, color: Ui.Soft));
             _list.Children.Add(ReportUi.Text(online
                 ? "Online check tried. See the revocation line under each signature for the result."
                 : "Not checked online yet, so cancelled (revoked) certificates are not detected.", 12, color: Ui.Soft));

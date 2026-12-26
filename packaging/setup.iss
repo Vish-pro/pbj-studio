@@ -1,10 +1,10 @@
-; PB&J Studio installer (Inno Setup 6). Build from the packaging folder:  ISCC.exe setup.iss
-; Expects the protected release build in ..\release\PBJStudio.exe (see README, "Building a protected release").
+; PDF Studio installer (Inno Setup 6). Build from the packaging folder:  ISCC.exe setup.iss
+; Expects the protected release build in ..\release\PDFStudio.exe (see README, "Building a protected release").
 
-#define AppName "PB&J Studio"
-#define AppShort "PB&J Studio"
+#define AppName "PDF Studio"
+#define AppShort "PDF Studio"
 #define AppVersion "1.3.3"
-#define AppExe "PBJStudio.exe"
+#define AppExe "PDFStudio.exe"
 #define Publisher "truevith.space and vistaar.space"
 #define PublisherURL "https://www.vistaar.space/"
 
@@ -37,7 +37,7 @@ VersionInfoDescription={#AppName} Setup
 ; Per-user install: no administrator rights needed. (Admins can still pass /ALLUSERS.)
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=commandline
-DefaultDirName={autopf}\PBJ Studio
+DefaultDirName={autopf}\PDF Studio
 DefaultGroupName={#AppShort}
 DisableProgramGroupPage=yes
 ArchitecturesAllowed=x64compatible
@@ -55,7 +55,7 @@ WizardSmallImageFile=installer\wizard-small-100.bmp,installer\wizard-small-200.b
 WizardImageBackColor=#FFFFFF
 
 OutputDir=..\dist
-OutputBaseFilename=PBJStudio-Setup-{#AppVersion}
+OutputBaseFilename=PDFStudio-Setup-{#AppVersion}
 Compression=lzma2/ultra64
 SolidCompression=yes
 ChangesAssociations=yes
@@ -63,9 +63,9 @@ CloseApplications=force
 RestartApplications=no
 
 [Messages]
-WelcomeLabel2=This will install [name/ver] on your computer.%n%nPaper, Binder and Jurat: view, fill, comment, merge, protect and sign PDFs, including signing one PDF in many places with a USB DSC token.
+WelcomeLabel2=This will install [name/ver] on your computer.%n%nView, fill, comment, merge, protect and sign PDFs, including signing one PDF in many places with a USB DSC token.
 WizardSelectComponents=Scan languages (OCR)
-SelectComponentsDesc=Which languages should PB&J Studio read in scanned PDFs?
+SelectComponentsDesc=Which languages should PDF Studio read in scanned PDFs?
 SelectComponentsLabel2=The OCR tool makes scanned PDFs searchable. English is always included. Keep "Skip for now" for English only, or choose "Choose scan languages" and tick the languages you need. You can add languages later in the OCR tool (Languages...).
 
 [Types]
@@ -73,7 +73,7 @@ Name: "english"; Description: "Skip for now (English only)"
 Name: "choose"; Description: "Choose scan languages"; Flags: iscustom
 
 [Components]
-Name: "main"; Description: "PB&J Studio with English scanning (OCR)"; Types: english choose; Flags: fixed
+Name: "main"; Description: "PDF Studio with English scanning (OCR)"; Types: english choose; Flags: fixed
 #if FileExists(OcrDir + "hin.traineddata")
 Name: "lang_hin"; Description: "Hindi"
 #endif
@@ -111,22 +111,32 @@ Name: "desktopicon"; Description: "Create a &desktop shortcut"; GroupDescription
 Name: "pdfassoc"; Description: "Offer {#AppShort} for opening PDF files (Windows lets you pick the default app)"; GroupDescription: "PDF files:"
 
 [Registry]
-Root: HKA; Subkey: "Software\Classes\PBJStudio.pdf"; ValueType: string; ValueData: "PDF Document (PB&J Studio)"; Flags: uninsdeletekey; Tasks: pdfassoc
-Root: HKA; Subkey: "Software\Classes\PBJStudio.pdf\DefaultIcon"; ValueType: string; ValueData: "{app}\{#AppExe},0"; Tasks: pdfassoc
-Root: HKA; Subkey: "Software\Classes\PBJStudio.pdf\shell\open\command"; ValueType: string; ValueData: """{app}\{#AppExe}"" ""%1"""; Tasks: pdfassoc
-Root: HKA; Subkey: "Software\Classes\.pdf\OpenWithProgids"; ValueType: string; ValueName: "PBJStudio.pdf"; ValueData: ""; Flags: uninsdeletevalue; Tasks: pdfassoc
-Root: HKA; Subkey: "Software\PBJStudio\Capabilities"; ValueType: string; ValueName: "ApplicationName"; ValueData: "{#AppName}"; Flags: uninsdeletekey; Tasks: pdfassoc
-Root: HKA; Subkey: "Software\PBJStudio\Capabilities"; ValueType: string; ValueName: "ApplicationDescription"; ValueData: "Paper, Binder and Jurat: view, fill, merge, protect and sign PDFs"; Tasks: pdfassoc
-Root: HKA; Subkey: "Software\PBJStudio\Capabilities\FileAssociations"; ValueType: string; ValueName: ".pdf"; ValueData: "PBJStudio.pdf"; Tasks: pdfassoc
+Root: HKA; Subkey: "Software\Classes\PDFStudio.pdf"; ValueType: string; ValueData: "PDF Document (PDF Studio)"; Flags: uninsdeletekey; Tasks: pdfassoc
+Root: HKA; Subkey: "Software\Classes\PDFStudio.pdf\DefaultIcon"; ValueType: string; ValueData: "{app}\{#AppExe},0"; Tasks: pdfassoc
+Root: HKA; Subkey: "Software\Classes\PDFStudio.pdf\shell\open\command"; ValueType: string; ValueData: """{app}\{#AppExe}"" ""%1"""; Tasks: pdfassoc
+Root: HKA; Subkey: "Software\Classes\.pdf\OpenWithProgids"; ValueType: string; ValueName: "PDFStudio.pdf"; ValueData: ""; Flags: uninsdeletevalue; Tasks: pdfassoc
+Root: HKA; Subkey: "Software\PDFStudio\Capabilities"; ValueType: string; ValueName: "ApplicationName"; ValueData: "{#AppName}"; Flags: uninsdeletekey; Tasks: pdfassoc
+Root: HKA; Subkey: "Software\PDFStudio\Capabilities"; ValueType: string; ValueName: "ApplicationDescription"; ValueData: "View, fill, merge, protect and sign PDFs"; Tasks: pdfassoc
+Root: HKA; Subkey: "Software\PDFStudio\Capabilities\FileAssociations"; ValueType: string; ValueName: ".pdf"; ValueData: "PDFStudio.pdf"; Tasks: pdfassoc
 Root: HKA; Subkey: "Software\Classes\Applications\{#AppExe}"; ValueType: string; ValueName: "FriendlyAppName"; ValueData: "{#AppName}"; Flags: uninsdeletekey; Tasks: pdfassoc
 Root: HKA; Subkey: "Software\Classes\Applications\{#AppExe}\shell\open\command"; ValueType: string; ValueData: """{app}\{#AppExe}"" ""%1"""; Tasks: pdfassoc
 Root: HKA; Subkey: "Software\Classes\Applications\{#AppExe}\SupportedTypes"; ValueType: string; ValueName: ".pdf"; ValueData: ""; Tasks: pdfassoc
-Root: HKA; Subkey: "Software\RegisteredApplications"; ValueType: string; ValueName: "PBJStudio"; ValueData: "Software\PBJStudio\Capabilities"; Flags: uninsdeletevalue; Tasks: pdfassoc
+Root: HKA; Subkey: "Software\RegisteredApplications"; ValueType: string; ValueName: "PDFStudio"; ValueData: "Software\PDFStudio\Capabilities"; Flags: uninsdeletevalue; Tasks: pdfassoc
+
+Root: HKA; Subkey: "Software\Classes\PBJStudio.pdf"; Flags: deletekey
+Root: HKA; Subkey: "Software\Classes\Applications\PBJStudio.exe"; Flags: deletekey
+Root: HKA; Subkey: "Software\PBJStudio"; Flags: deletekey
+Root: HKA; Subkey: "Software\Classes\.pdf\OpenWithProgids"; ValueType: none; ValueName: "PBJStudio.pdf"; Flags: deletevalue
+Root: HKA; Subkey: "Software\RegisteredApplications"; ValueType: none; ValueName: "PBJStudio"; Flags: deletevalue
 
 [InstallDelete]
 ; Scan languages are installed fresh each time, so only the ticked ones stay (languages the user
 ; added in the app live in %APPDATA%\KcsPdfStudio\tessdata and are not touched).
 Type: files; Name: "{app}\tessdata\*.traineddata"
+; Upgrading from the old name "PB&J Studio": remove its program, shortcuts and registry entries.
+Type: files; Name: "{app}\PBJStudio.exe"
+Type: files; Name: "{autoprograms}\PB&J Studio.lnk"
+Type: files; Name: "{autodesktop}\PB&J Studio.lnk"
 
 [Files]
 Source: "..\release\{#AppExe}"; DestDir: "{app}"; Flags: ignoreversion

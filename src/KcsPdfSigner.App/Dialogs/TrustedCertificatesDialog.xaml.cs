@@ -15,7 +15,7 @@ public sealed class TrustedCertificateRow
     public required TrustedCertificateEntry Entry { get; init; }
 }
 
-/// <summary>Lists, adds and removes the certificates PB&amp;J Studio trusts for signature checks.</summary>
+/// <summary>Lists, adds and removes the certificates PDF Studio trusts for signature checks.</summary>
 public partial class TrustedCertificatesDialog : Window
 {
     public TrustedCertificatesDialog()

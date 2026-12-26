@@ -1,8 +1,8 @@
-<p align="center"><img src="docs/logo.png" alt="PB&J Studio" width="420"></p>
+<p align="center"><img src="docs/logo.png" alt="PDF Studio" width="420"></p>
 
-# PB&J Studio
+# PDF Studio
 
-**Paper, Binder and Jurat.** A Windows PDF app for everyday office work: open, fill, comment, merge,
+A Windows PDF app for everyday office work: open, fill, comment, merge,
 organise, edit, redact, protect, export and sign PDFs. Its star feature is **Multi-Sign (DSC)**:
 sign one PDF in many places in a single run, using a Digital Signature Certificate on a USB token.
 
@@ -36,20 +36,20 @@ Everything runs offline on your PC, and the program is free and open source (AGP
 
 ## Install
 
-1. Download `PBJStudio-Setup-1.3.3.exe` from the **Releases** page of this repository.
+1. Download `PDFStudio-Setup-1.3.3.exe` from the **Releases** page of this repository.
 2. Your browser may warn that the file "isn't commonly downloaded". This is normal for new free software
    without a paid code-signing certificate. In **Edge**: open Downloads (Ctrl+J), click the **...** next to the
    file, choose **Keep**, then **Show more** > **Keep anyway**. In **Chrome**: click the warning, then **Keep**.
 3. Double-click the file. If Windows says "Windows protected your PC", click **More info**, then **Run anyway**.
 4. Accept the licence and click **Install**. No administrator rights are needed.
-5. Tick **Launch PB&J Studio** at the end, or start it from the Start menu.
+5. Tick **Launch PDF Studio** at the end, or start it from the Start menu.
 
-To remove it, use **Settings > Apps > Installed apps > PB&J Studio > Uninstall**.
+To remove it, use **Settings > Apps > Installed apps > PDF Studio > Uninstall**.
 
 ## Open a PDF
 
 Use **File > Open**, drag a PDF onto the window, or pick one from the recent files list.
-If PB&J Studio is already running, opening another PDF from Explorer adds it as a new tab in the same window.
+If PDF Studio is already running, opening another PDF from Explorer adds it as a new tab in the same window.
 The program works on a private copy. Your original file is not changed until you **Save**
 (Ctrl+S) or **Save As** (Ctrl+Shift+S). Every change can be undone (Ctrl+Z) and redone (Ctrl+Y).
 
@@ -110,7 +110,7 @@ selecting and copying now work. Everything runs on your PC; nothing is uploaded.
 Pages that were scanned sideways or upside down are read the right way up. A bar then offers to turn the pages
 themselves (**N scanned pages look sideways or upside down. Straighten them?**); Ctrl+Z undoes that too.
 
-**Languages.** English always comes with PB&J Studio. While installing you can choose **Choose scan languages**
+**Languages.** English always comes with PDF Studio. While installing you can choose **Choose scan languages**
 and tick Hindi, Kannada, Marathi, Tamil, Telugu, Malayalam, Gujarati, Bengali, Punjabi or Urdu (0.5 to 5 MB each),
 or keep **Skip for now (English only)**. To add one later: OCR tool > **Languages...** > **Add**. The program shows
 the exact download address (the official Tesseract project on github.com) and size, asks first, downloads it, and
@@ -151,9 +151,9 @@ Photograph the page on a darker table, in even light, with the whole page in vie
 on a white table), the whole picture is straightened and cleaned instead; the result line tells you. Pictures that cannot be
 read are skipped and named. Sizes: a 20-photo PDF is about 6 MB in colour and under 1 MB in black and white.
 
-## Open PDFs with PB&J Studio by default
+## Open PDFs with PDF Studio by default
 
-At start-up the app asks **Make PB&J Studio your default PDF app?** Click **Yes**, then press **Set default** on the Windows page
+At start-up the app asks **Make PDF Studio your default PDF app?** Click **Yes**, then press **Set default** on the Windows page
 that opens (Windows does not let any app do that step itself). Tick **Don't ask me again** to stop the question, or use
 **Preferences (Ctrl+K) > Default PDF app** any time.
 
@@ -187,10 +187,10 @@ as "not signed yet", and a small tick, question mark or cross is drawn on each s
 
 **Why Indian DSC signatures show "unknown" at first.** Indian DSC certificates lead up to the CCA India root certificate,
 which Windows usually does not include (Acrobat shows "unknown" for the same reason until you trust that root). To trust it in
-PB&J Studio: download the CCA India root certificate from cca.gov.in, compare its thumbprint with the one published there,
+PDF Studio: download the CCA India root certificate from cca.gov.in, compare its thumbprint with the one published there,
 then open **Sign > Trusted certificates...** (also in Preferences) and click **Add from file...**. Or open a DSC signature's
 properties, pick the root at the end of the certificate chain and click **Trust this certificate**. The list is kept in
-`%APPDATA%\KcsPdfStudio\trusted-certs.json` and is used by PB&J Studio only; Windows is not changed. Nothing is trusted
+`%APPDATA%\KcsPdfStudio\trusted-certs.json` and is used by PDF Studio only; Windows is not changed. Nothing is trusted
 without you asking.
 
 Good to know: revocation is checked online only when the certificate names a revocation service; offline it says
@@ -275,7 +275,7 @@ The app writes unexpected errors to `%APPDATA%\KcsPdfStudio\error.log`. Send tha
 ```
 KcsPdfSigner.sln                   solution
 src/KcsPdfSigner.Core              signing engine, detection, document operations (no UI)
-src/KcsPdfSigner.App               WPF application (assembly PBJStudio.exe)
+src/KcsPdfSigner.App               WPF application (assembly PDFStudio.exe)
 tools/SignerSmokeTest              end-to-end check of the engine and every document operation, no token needed
 tools/UiSmokeTest                  builds the real windows in-process and checks Preferences, select, highlight, snapshot, form fields and touch mode
 packaging/                         Inno Setup script, wizard images, installer licence
@@ -384,7 +384,7 @@ Build the installer with [Inno Setup 6](https://jrsoftware.org/isinfo.php):
 ISCC.exe packaging/setup.iss
 ```
 
-The installer is written to `dist/PBJStudio-Setup-1.3.3.exe`. Upload it to a GitHub Release; do not
+The installer is written to `dist/PDFStudio-Setup-1.3.3.exe`. Upload it to a GitHub Release; do not
 commit it. To change the version, edit `Version` in `KcsPdfSigner.App.csproj` and `AppVersion` in `setup.iss`.
 
 ## Credits
@@ -396,4 +396,4 @@ Tesseract for .NET wrapper by Charles Weld (Apache License 2.0); see `docs/licen
 installer also places in the program's `licenses` folder.
 
 
-Built by truevith.space and vistaar.space. PB&J Studio is free software under the [GNU Affero General Public License v3](LICENSE) (AGPL-3.0), the same licence as the iText PDF library it is built on.
+Built by truevith.space and vistaar.space. PDF Studio is free software under the [GNU Affero General Public License v3](LICENSE) (AGPL-3.0), the same licence as the iText PDF library it is built on.

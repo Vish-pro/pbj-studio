@@ -20,7 +20,7 @@ internal sealed class TesseractOcrEngine : IOcrEngine
     {
         var folder = NativeFolder();
         if (folder is null)
-            return "The OCR engine files (x64\\tesseract50.dll and x64\\leptonica-1.82.0.dll) are missing from the program folder. Reinstall PB&J Studio.";
+            return "The OCR engine files (x64\\tesseract50.dll and x64\\leptonica-1.82.0.dll) are missing from the program folder. Reinstall PDF Studio.";
 
         foreach (var runtime in new[] { "vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll" })
         {

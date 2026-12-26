@@ -5,7 +5,7 @@
         Title="Default PDF app" Width="470" SizeToContent="Height" ResizeMode="NoResize"
         ShowInTaskbar="False" WindowStartupLocation="CenterOwner">
     <StackPanel Margin="22,18,22,16">
-        <TextBlock Text="Make PB&amp;J Studio your default PDF app?" FontWeight="SemiBold" FontSize="15" TextWrapping="Wrap" />
+        <TextBlock Text="Make PDF Studio your default PDF app?" FontWeight="SemiBold" FontSize="15" TextWrapping="Wrap" />
         <TextBlock Margin="0,10,0,0" TextWrapping="Wrap"
                    Text="PDF files will then open here when you double-click them. After Yes, Windows opens its settings page: press 'Set default' there (Windows asks every app to do it this way)." />
         <CheckBox x:Name="DontAsk" Content="Don't ask me again" Margin="0,14,0,0" />

@@ -542,7 +542,7 @@ public sealed class MultiSignViewModel : INotifyPropertyChanged
             if (MessageDialog.Show(Owner,
                     "This PDF is protected by its owner with restrictions" +
                     (permissions.AllowsPrinting ? "." : " (for example, it may not be printed).") +
-                    "\n\nIts permissions allow signing, so PB&J Studio can sign it. The signed copy stays protected " +
+                    "\n\nIts permissions allow signing, so PDF Studio can sign it. The signed copy stays protected " +
                     "with the same restrictions.\n\nSign it anyway?",
                     "Protected PDF", MessageBoxButton.OKCancel, MessageBoxImage.Warning) != MessageBoxResult.OK)
             {

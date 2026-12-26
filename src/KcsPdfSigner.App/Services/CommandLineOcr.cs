@@ -5,7 +5,7 @@ using KcsPdfSigner.Core.Documents;
 namespace KcsPdfSigner.App.Services;
 
 /// <summary>
-/// "PBJStudio.exe --ocr input.pdf output.pdf [--lang hin+eng]": makes a scanned PDF searchable without
+/// "PDFStudio.exe --ocr input.pdf output.pdf [--lang hin+eng]": makes a scanned PDF searchable without
 /// opening a window (for batch files, and to check an installed or published build). Uses the same
 /// engine and language folders as the OCR tool. Prints a one-line result when started from a console;
 /// the exit code is 0 on success, 1 on failure, 2 for wrong arguments. Password-protected files are
@@ -22,7 +22,7 @@ internal static class CommandLineOcr
 
         if (args.Length < 3)
         {
-            Write("Usage: PBJStudio.exe --ocr input.pdf output.pdf [--lang eng+hin]");
+            Write("Usage: PDFStudio.exe --ocr input.pdf output.pdf [--lang eng+hin]");
             return 2;
         }
 

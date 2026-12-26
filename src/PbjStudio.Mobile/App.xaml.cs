@@ -31,7 +31,7 @@ public partial class App : Application
 		}
 		catch (Exception ex)
 		{
-			return new Window(ErrorPage("PB&J Studio could not start. Please send a screenshot of this:", ex.ToString()));
+			return new Window(ErrorPage("PDF Studio could not start. Please send a screenshot of this:", ex.ToString()));
 		}
 	}
 

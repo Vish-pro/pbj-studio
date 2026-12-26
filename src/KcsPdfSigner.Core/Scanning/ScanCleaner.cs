@@ -300,7 +300,7 @@ public static class ScanCleaner
             using (var writer = new PdfWriter(draft))
             using (var document = new PdfDocument(writer))
             {
-                document.GetDocumentInfo().SetCreator("PB&J Studio Scan Cleaner");
+                document.GetDocumentInfo().SetCreator("PDF Studio Scan Cleaner");
                 for (var i = 0; i < pictures.Count; i++)
                 {
                     cancellationToken.ThrowIfCancellationRequested();

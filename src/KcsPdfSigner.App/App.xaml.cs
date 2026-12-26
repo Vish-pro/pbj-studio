@@ -9,7 +9,7 @@ namespace KcsPdfSigner.App;
 
 public partial class App : Application
 {
-    public const string ProductName = "PB&J Studio";
+    public const string ProductName = "PDF Studio";
 
     /// <summary>%APPDATA%\KcsPdfStudio: recent files, error log and other per-user state.</summary>
     public static string DataFolder { get; } = Path.Combine(
@@ -19,7 +19,7 @@ public partial class App : Application
 
     protected override void OnStartup(StartupEventArgs e)
     {
-        // Command line OCR (no window): PBJStudio.exe --ocr input.pdf output.pdf [--lang hin+eng]
+        // Command line OCR (no window): PDFStudio.exe --ocr input.pdf output.pdf [--lang hin+eng]
         if (e.Args.Length > 0 && string.Equals(e.Args[0], "--ocr", StringComparison.OrdinalIgnoreCase))
         {
             Shutdown(CommandLineOcr.Run(e.Args));

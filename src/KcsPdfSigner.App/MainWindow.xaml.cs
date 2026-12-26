@@ -17,7 +17,7 @@ using Microsoft.Win32;
 namespace KcsPdfSigner.App;
 
 /// <summary>
-/// PB&J Studio main window: menu, toolbar, navigation pane, document tabs, tools pane and
+/// PDF Studio main window: menu, toolbar, navigation pane, document tabs, tools pane and
 /// status bar. Each tab owns one <see cref="DocumentSession"/> and one <see cref="PdfViewer"/>.
 /// </summary>
 public partial class MainWindow : Window, IStudioHost

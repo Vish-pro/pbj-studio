@@ -18,7 +18,7 @@ public sealed class HomePage : ContentPage
     {
         BackgroundColor = Colors.Black;
         SafeAreaEdges = SafeAreaEdges.All;
-        Title = "PB&J Studio";
+        Title = "PDF Studio";
 
         var open = Ui.Solid("Open a PDF");
         open.HeightRequest = 56; open.FontSize = 17; open.FontAttributes = FontAttributes.Bold;
@@ -51,8 +51,8 @@ public sealed class HomePage : ContentPage
                                 VerticalOptions = LayoutOptions.Center,
                                 Children =
                                 {
-                                    new Label { Text = "PB&J Studio", TextColor = Colors.White, FontSize = 23, FontAttributes = FontAttributes.Bold },
-                                    new Label { Text = "Paper, Binder and Jurat", TextColor = Ui.Soft, FontSize = 13 },
+                                    new Label { Text = "PDF Studio", TextColor = Colors.White, FontSize = 23, FontAttributes = FontAttributes.Bold },
+                                    new Label { Text = "An all-round PDF tool", TextColor = Ui.Soft, FontSize = 13 },
                                 },
                             },
                         },
@@ -78,7 +78,7 @@ public sealed class HomePage : ContentPage
     public static async Task ShowPcOnly(Page page, string title, string what)
     {
         var go = await page.DisplayAlertAsync(title,
-            what + " is available only in the PC version of PB&J Studio for Windows, free on the Microsoft Store.",
+            what + " is available only in the PC version of PDF Studio for Windows, free on the Microsoft Store.",
             "Open Microsoft Store", "Close");
         if (go) await Launcher.OpenAsync(StoreUrl);
     }
@@ -98,7 +98,7 @@ public sealed class HomePage : ContentPage
         var all = Recent.Load();
         if (all.Count == 0)
         {
-            _recent.Children.Add(new Label { Text = "PDFs you open appear here. You can also open one straight from WhatsApp, Drive or your files: choose PB&J Studio when Android asks.", TextColor = Ui.Soft, FontSize = 14 });
+            _recent.Children.Add(new Label { Text = "PDFs you open appear here. You can also open one straight from WhatsApp, Drive or your files: choose PDF Studio when Android asks.", TextColor = Ui.Soft, FontSize = 14 });
             return;
         }
         foreach (var path in all) _recent.Children.Add(Row(path));
@@ -148,7 +148,7 @@ public sealed class HomePage : ContentPage
 
     private async Task RowMenuAsync(string path)
     {
-        const string share = "Share", save = "Save a copy to my phone", remove = "Remove from PB&J Studio";
+        const string share = "Share", save = "Save a copy to my phone", remove = "Remove from PDF Studio";
         switch (await DisplayActionSheetAsync(Path.GetFileName(path), "Cancel", remove, share, save))
         {
             case share: await Share.Default.RequestAsync(new ShareFileRequest { Title = Path.GetFileName(path), File = new ShareFile(path, "application/pdf") }); break;

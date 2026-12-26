@@ -121,8 +121,8 @@ public partial class SignaturePropertiesDialog : Window
         AddTo(CertificateDetails, "Valid", $"{c.NotBefore:dd MMM yyyy} to {c.NotAfter:dd MMM yyyy}");
         AddTo(CertificateDetails, "Thumbprint", c.Thumbprint);
         AddTo(CertificateDetails, "Trusted", TrustedCertificates.Contains(c.Thumbprint)
-            ? "Yes, in your trusted certificates (PB&J Studio)"
-            : "Not in your PB&J Studio list (it may still be trusted through Windows)");
+            ? "Yes, in your trusted certificates (PDF Studio)"
+            : "Not in your PDF Studio list (it may still be trusted through Windows)");
     }
 
     private void Section(string title) =>

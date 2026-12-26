@@ -3,7 +3,7 @@
                     xmlns:theme="clr-namespace:KcsPdfSigner.App.Themes">
 
     <!--
-        PB&amp;J Studio monochrome theme.
+        PDF Studio monochrome theme.
         Rule: the application chrome uses only #000000 and #FFFFFF, plus their opacity.
         Normal = white on black with 1px white lines. Hover and selected = inverted.
         Disabled = 40% opacity. Keyboard focus = dashed white border.

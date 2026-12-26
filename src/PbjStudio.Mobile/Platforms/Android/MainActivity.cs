@@ -10,8 +10,8 @@ namespace PbjStudio.Mobile;
 
 [Activity(Theme = "@style/Maui.SplashTheme", MainLauncher = true, Exported = true, LaunchMode = LaunchMode.SingleTask, WindowSoftInputMode = SoftInput.AdjustResize,
     ConfigurationChanges = ConfigChanges.ScreenSize | ConfigChanges.Orientation | ConfigChanges.UiMode | ConfigChanges.ScreenLayout | ConfigChanges.SmallestScreenSize | ConfigChanges.Density)]
-[IntentFilter([Intent.ActionView], Categories = [Intent.CategoryDefault, Intent.CategoryBrowsable], DataSchemes = ["content"], DataMimeType = "application/pdf", Label = "PB&J Studio")]
-[IntentFilter([Intent.ActionSend], Categories = [Intent.CategoryDefault], DataMimeType = "application/pdf", Label = "PB&J Studio")]
+[IntentFilter([Intent.ActionView], Categories = [Intent.CategoryDefault, Intent.CategoryBrowsable], DataSchemes = ["content"], DataMimeType = "application/pdf", Label = "PDF Studio")]
+[IntentFilter([Intent.ActionSend], Categories = [Intent.CategoryDefault], DataMimeType = "application/pdf", Label = "PDF Studio")]
 public class MainActivity : MauiAppCompatActivity
 {
     private const int SaveRequest = 4711;
@@ -34,7 +34,7 @@ public class MainActivity : MauiAppCompatActivity
         TakePdf(intent);
     }
 
-    /// <summary>"Open with" or "Share to" PB&amp;J Studio from WhatsApp, Drive, Files, mail...</summary>
+    /// <summary>"Open with" or "Share to" PDF Studio from WhatsApp, Drive, Files, mail...</summary>
     private void TakePdf(Intent? intent)
     {
 #pragma warning disable CA1422, CS0618

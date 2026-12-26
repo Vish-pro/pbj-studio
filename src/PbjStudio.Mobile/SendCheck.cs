@@ -170,7 +170,7 @@ public sealed class SendCheckPage : ContentPage
         // 7. Scanned pages (no OCR on the phone).
         if (analysis.Scan.ScannedPages.Count > 0)
             lines.Add(new Line(Mark.Info, $"{analysis.Scan.ScannedPages.Count} of {analysis.PageCount} page(s) are scanned pictures, " +
-                "so their words cannot be searched or copied. PB&J Studio on your computer can make them searchable."));
+                "so their words cannot be searched or copied. PDF Studio on your computer can make them searchable."));
 
         // 8. Sideways pages.
         if (analysis.SidewaysPages.Count > 0)

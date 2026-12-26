@@ -27,10 +27,10 @@
 		<MauiXamlInflator>SourceGen</MauiXamlInflator>
 
 		<!-- Display name -->
-		<ApplicationTitle>PB&amp;J Studio</ApplicationTitle>
+		<ApplicationTitle>PDF Studio</ApplicationTitle>
 
 		<!-- App Identifier -->
-		<ApplicationId>space.truevith.pbjstudio</ApplicationId>
+		<ApplicationId>space.truevith.pdfstudio</ApplicationId>
 
 		<!-- Versions -->
 		<ApplicationDisplayVersion>0.7</ApplicationDisplayVersion>

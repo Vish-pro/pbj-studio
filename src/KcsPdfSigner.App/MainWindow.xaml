@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:nav="clr-namespace:KcsPdfSigner.App.Navigation"
         Style="{StaticResource StudioWindow}"
-        Title="PB&amp;J Studio" Height="720" Width="1200" MinWidth="900" MinHeight="560"
+        Title="PDF Studio" Height="720" Width="1200" MinWidth="900" MinHeight="560"
         WindowState="Maximized"
         WindowStartupLocation="CenterScreen" AllowDrop="True">
 
@@ -146,7 +146,7 @@
             <MenuItem x:Name="ToolsMenu" Header="_Tools" />
             <MenuItem Header="_Help">
                 <MenuItem Header="_Keyboard shortcuts" Command="{Binding ShowShortcutsCommand}" />
-                <MenuItem Header="_About PB&amp;J Studio" Command="{Binding AboutCommand}">
+                <MenuItem Header="_About PDF Studio" Command="{Binding AboutCommand}">
                     <MenuItem.Icon><Path Style="{StaticResource IconPath}" Data="{StaticResource Icon.Info}" /></MenuItem.Icon>
                 </MenuItem>
             </MenuItem>
@@ -305,7 +305,7 @@
                             <ScaleTransform ScaleX="4" ScaleY="4" />
                         </Path.LayoutTransform>
                     </Path>
-                    <TextBlock Text="PB&amp;J Studio" FontSize="22" FontWeight="SemiBold" HorizontalAlignment="Center"
+                    <TextBlock Text="PDF Studio" FontSize="22" FontWeight="SemiBold" HorizontalAlignment="Center"
                                Margin="0,16,0,6" />
                     <TextBlock Text="Open a PDF to view, edit and sign it at many places in one go."
                                HorizontalAlignment="Center" Opacity="0.75" />

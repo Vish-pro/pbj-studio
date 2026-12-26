@@ -620,7 +620,7 @@ public sealed class ViewerPage : ContentPage, IInlineAsk
     private async void OnArea(int page, RectangleF r)
     {
         if (_tool == "Redact") { _redact.Add(new RedactArea(page, r.X, r.Y, r.Width, r.Height)); ShowRedact(); return; }
-        var spec = new AnnotationSpec { Kind = AnnotationKind.Rectangle, PageNumber = page, Left = r.X, Bottom = r.Y, Width = r.Width, Height = r.Height, Author = "PB&J Studio" };
+        var spec = new AnnotationSpec { Kind = AnnotationKind.Rectangle, PageNumber = page, Left = r.X, Bottom = r.Y, Width = r.Width, Height = r.Height, Author = "PDF Studio" };
         var c = _colour > 0 ? Colours[_colour].Color : Colours[^1].Color;
         (spec.ColorR, spec.ColorG, spec.ColorB) = (c.Red, c.Green, c.Blue);
         await DoMark(new PdfMark(page, PdfMarkStyle.Frame, c.ToUint(), [r]), () => _act.Apply("", (i, o, p) => PdfAnnotationOps.Add(i, o, [spec], p)));
@@ -778,7 +778,7 @@ public sealed class ViewerPage : ContentPage, IInlineAsk
         await _line;
         if (_doc.Dirty)
         {
-            const string save = "Save a copy to my phone", share = "Share it", keep = "Keep it in PB&J Studio only";
+            const string save = "Save a copy to my phone", share = "Share it", keep = "Keep it in PDF Studio only";
             const string discard = "Go back without my changes";
             switch (await DisplayActionSheetAsync("You changed this PDF", "Stay here", null, save, share, keep, discard))
             {

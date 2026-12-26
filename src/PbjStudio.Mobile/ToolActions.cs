@@ -115,13 +115,13 @@ public sealed class ToolActions
     /// <summary>Highlight, underline or strike out the selected lines of text (one comment per line).</summary>
     public Task MarkText(int page, IReadOnlyList<System.Drawing.RectangleF> lines, AnnotationKind kind, Color color, string label)
     {
-        var specs = lines.Select(l => new AnnotationSpec { Kind = kind, PageNumber = page, Left = l.X, Bottom = l.Y, Width = l.Width, Height = l.Height, Author = "PB&J Studio", ColorR = color.Red, ColorG = color.Green, ColorB = color.Blue }).ToList();
+        var specs = lines.Select(l => new AnnotationSpec { Kind = kind, PageNumber = page, Left = l.X, Bottom = l.Y, Width = l.Width, Height = l.Height, Author = "PDF Studio", ColorR = color.Red, ColorG = color.Green, ColorB = color.Blue }).ToList();
         return Apply(label, (i, o, p) => PdfAnnotationOps.Add(i, o, specs, p));
     }
 
     public Task AddInk(int page, IReadOnlyList<System.Drawing.PointF> points, Color color, float width)
     {
-        var spec = new AnnotationSpec { Kind = AnnotationKind.Ink, PageNumber = page, InkPoints = [points.Select(q => new AnnotationPoint(q.X, q.Y)).ToList()], LineWidth = width, Author = "PB&J Studio", ColorR = color.Red, ColorG = color.Green, ColorB = color.Blue };
+        var spec = new AnnotationSpec { Kind = AnnotationKind.Ink, PageNumber = page, InkPoints = [points.Select(q => new AnnotationPoint(q.X, q.Y)).ToList()], LineWidth = width, Author = "PDF Studio", ColorR = color.Red, ColorG = color.Green, ColorB = color.Blue };
         return Apply("", (i, o, p) => PdfAnnotationOps.Add(i, o, [spec], p));
     }
 
@@ -135,7 +135,7 @@ public sealed class ToolActions
     {
         var text = await Ask.TextAsync(_owner, kind == AnnotationKind.Note ? $"Note on page {page}" : $"Box on page {page}", "Comment text.", "Add");
         if (text is null || (kind == AnnotationKind.Note && text.Length == 0)) return;
-        var spec = new AnnotationSpec { Kind = kind, PageNumber = page, Left = left, Bottom = bottom, Width = Math.Max(width, 20), Height = Math.Max(height, 20), Text = text, Author = "PB&J Studio" };
+        var spec = new AnnotationSpec { Kind = kind, PageNumber = page, Left = left, Bottom = bottom, Width = Math.Max(width, 20), Height = Math.Max(height, 20), Text = text, Author = "PDF Studio" };
         await Apply(kind == AnnotationKind.Note ? "Note added." : "Box added.", (i, o, p) => PdfAnnotationOps.Add(i, o, [spec], p));
     }
 
