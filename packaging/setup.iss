@@ -3,7 +3,7 @@
 
 #define AppName "PDF Studio"
 #define AppShort "PDF Studio"
-#define AppVersion "1.3.3"
+#define AppVersion "1.3.4"
 #define AppExe "PDFStudio.exe"
 #define Publisher "truevith.space and vistaar.space"
 #define PublisherURL "https://www.vistaar.space/"

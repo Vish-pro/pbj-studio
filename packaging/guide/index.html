@@ -20,7 +20,7 @@ software uses), and the token&#39;s PIN.</li>
 </ul>
 <h2>Install</h2>
 <ol>
-<li>Download <code>PDFStudio-Setup-1.2.0.exe</code> from the <strong>Releases</strong> page of this repository.</li>
+<li>Download <code>PDFStudio-Setup-1.3.3.exe</code> from the <strong>Releases</strong> page of this repository.</li>
 <li>Your browser may warn that the file &quot;isn&#39;t commonly downloaded&quot;. This is normal for new free software
 without a paid code-signing certificate. In <strong>Edge</strong>: open Downloads (Ctrl+J), click the <strong>...</strong> next to the
 file, choose <strong>Keep</strong>, then <strong>Show more</strong> &gt; <strong>Keep anyway</strong>. In <strong>Chrome</strong>: click the warning, then <strong>Keep</strong>.</li>
@@ -83,6 +83,14 @@ The program works on a private copy. Your original file is not changed until you
 <td>Pages to images, text, or a smaller optimised PDF.</td>
 </tr>
 <tr>
+<td><strong>OCR</strong></td>
+<td>Make a scanned PDF searchable: adds an invisible text layer (English, plus Indian languages you add). See below.</td>
+</tr>
+<tr>
+<td><strong>Scan Cleaner</strong></td>
+<td>Turn photos of pages into clean scanned PDF pages: edges found, straightened, shadows removed, colour, grey or black and white, optionally searchable. See below.</td>
+</tr>
+<tr>
 <td><strong>Properties, Search, Read Aloud</strong></td>
 <td>Document details, find text, and have a page read out.</td>
 </tr>
@@ -105,6 +113,60 @@ with the rotate buttons; take pages out with <strong>Remove</strong> (or the Del
 </ol>
 <p>Your original PDFs are never changed. Large PDFs stay quick because thumbnails are drawn only for the pages you are
 looking at.</p>
+<h2>Make a scanned PDF searchable (OCR)</h2>
+<p>A scanned PDF is a set of pictures: you cannot search it or copy its text. OCR (text recognition) reads the
+pictures and puts an invisible layer of text on top. The pages look exactly the same, but Search (Ctrl+F),
+selecting and copying now work. Everything runs on your PC; nothing is uploaded.</p>
+<ol>
+<li>Open the scanned PDF. A bar usually says <strong>This looks like a scan... Make it searchable (OCR)?</strong>; click
+<strong>Make searchable (OCR)...</strong>, or open <strong>OCR</strong> in the tools pane (or Tools &gt; OCR).</li>
+<li>Choose the pages: <strong>All pages</strong>, <strong>Current page</strong>, or <strong>Pages</strong> such as <code>1-3, 5</code>.</li>
+<li>Tick the languages the pages are written in. English is ticked at first; you can tick several together,
+for example Hindi and English.</li>
+<li>Keep <strong>Skip pages that already have text</strong> ticked (typed pages and pages made searchable before are left alone).</li>
+<li>Click <strong>Make searchable</strong>. A bar shows &quot;Page 3 of 40&quot;; <strong>Cancel</strong> stops after the current page and changes
+nothing. Each page takes one to three seconds. When it finishes, the panel says how many pages were read and
+how sure the program is. <strong>Save</strong> to keep it; Ctrl+Z undoes it.</li>
+</ol>
+<p>Pages that were scanned sideways or upside down are read the right way up. A bar then offers to turn the pages
+themselves (<strong>N scanned pages look sideways or upside down. Straighten them?</strong>); Ctrl+Z undoes that too.</p>
+<p><strong>Languages.</strong> English always comes with PDF Studio. While installing you can choose <strong>Choose scan languages</strong>
+and tick Hindi, Kannada, Marathi, Tamil, Telugu, Malayalam, Gujarati, Bengali, Punjabi or Urdu (0.5 to 5 MB each),
+or keep <strong>Skip for now (English only)</strong>. To add one later: OCR tool &gt; <strong>Languages...</strong> &gt; <strong>Add</strong>. The program shows
+the exact download address (the official Tesseract project on github.com) and size, asks first, downloads it, and
+checks it before use. <strong>Remove</strong> takes away a language you added.</p>
+<p><strong>PC without internet.</strong> On a PC with internet, download the file shown in the Add message (for example
+<code>hin.traineddata</code>), copy it over (USB stick), and use <strong>Languages... &gt; Add from a file...</strong>. The file is checked
+the same way; a wrong or damaged file is refused.</p>
+<p><strong>What OCR cannot do well.</strong> Clean printed pages scanned at 300 dpi read well. Handwriting, faint or blurred
+phone photos, crooked pages, stamps and seals, signatures, and text in tables or over pictures read poorly or not
+at all. Always check names, amounts and dates before you rely on them. English was tested on clean sample scans;
+of the Indian languages only Hindi was tried (a clean sample page with Hindi and English, where 10 of 12 words came
+out right); the others come from the same official source but have not been tested here.</p>
+<p>OCR needs the free Microsoft Visual C++ Redistributable (x64), which most Windows PCs already have. If it is
+missing, the OCR tool says so and tells you where to get it.</p>
+<p>A PDF with a password can be made searchable only when you opened it with its owner password (the one that allows
+changes), like any other change in the program. On a digitally signed PDF the program warns you first, because
+adding text breaks the signatures.</p>
+<h2>Turn photos into clean scanned PDFs (Scan Cleaner)</h2>
+<p>Photographed a page on your phone? Scan Cleaner turns the photos into neat, white, straight A4 pages in one PDF.</p>
+<ol>
+<li>Open <strong>Scan Cleaner</strong> in the tools pane (Tools &gt; Scan Cleaner). No PDF needs to be open.</li>
+<li><strong>Add pictures...</strong> (JPG, PNG, TIFF, BMP; or drop them on the list). Move them up or down to set the page order.</li>
+<li>Click a picture: <strong>Before and after</strong> shows what the clean-up will do. The first crop is the best guess; <strong>swipe on the right picture</strong> (or use the arrows, mouse wheel or arrow keys) to try other crops (tighter, looser, whole picture). The crop you leave on is kept, for every selected picture.</li>
+<li>Choose the output: <strong>Colour</strong>, <strong>Grey</strong>, or <strong>Black and white</strong> (crisp text, smallest file).</li>
+<li>Click <strong>Make PDF...</strong>, choose a name. One A4 page per picture. A <strong>Cancel</strong> button stops a long run.</li>
+</ol>
+<p>What it does for each picture: finds the page edges and flattens a photo taken at an angle, straightens tilted text, whitens
+the paper and removes shadows and uneven light, reduces noise and sharpens. Tick <strong>Make searchable (OCR)</strong> to also add a
+text layer (slower; see the OCR section for languages and limits).</p>
+<p>Photograph the page on a darker table, in even light, with the whole page in view. If no page edge can be found (white page
+on a white table), the whole picture is straightened and cleaned instead; the result line tells you. Pictures that cannot be
+read are skipped and named. Sizes: a 20-photo PDF is about 6 MB in colour and under 1 MB in black and white.</p>
+<h2>Open PDFs with PDF Studio by default</h2>
+<p>At start-up the app asks <strong>Make PDF Studio your default PDF app?</strong> Click <strong>Yes</strong>, then press <strong>Set default</strong> on the Windows page
+that opens (Windows does not let any app do that step itself). Tick <strong>Don&#39;t ask me again</strong> to stop the question, or use
+<strong>Preferences (Ctrl+K) &gt; Default PDF app</strong> any time.</p>
 <h2>Sign a PDF at many places</h2>
 <ol>
 <li>Open the PDF and choose <strong>Multi-Sign (DSC)</strong> in the tools pane.</li>
@@ -114,6 +176,111 @@ looking at.</p>
 </ol>
 <p>The visible signature looks like Acrobat&#39;s: your name large on the left, &quot;Digitally signed by ...&quot; and the date on the right,
 plus Reason and Location lines when you fill them in. It uses the Myriad Pro font when Adobe Acrobat is installed on the PC (read from the PC, never shipped with this app), and otherwise the bundled Source Sans 3 (Adobe&#39;s open-source, Myriad-style font), so it looks right on every PC.</p>
+<h2>Check that a signed PDF is valid</h2>
+<p>Open any signed PDF (signed here, in Acrobat, on a DSC portal or by a bank). A banner above the page tells you the result,
+like Acrobat&#39;s:</p>
+<ul>
+<li><strong>Signed and all signatures are valid.</strong> Nothing was changed after signing (or only later signatures, form filling or
+comments), and the signer&#39;s certificate leads to a certificate you trust.</li>
+<li><strong>Signature validity is unknown.</strong> The document is unchanged, but the signer could not be confirmed: the certificate is
+not trusted on this PC, its revocation could not be checked (offline), or a change could not be classified.</li>
+<li><strong>At least one signature has problems.</strong> The file was altered after signing, a signature is damaged, or the certificate
+was expired or revoked.</li>
+</ul>
+<p>Click <strong>Signature Panel</strong> (or the shield tab in the left pane) to see every signature with its status. Double-click one for
+its <strong>Signature Properties</strong>: signer, certificate, signing time (a trusted timestamp, or only the clock on the signer&#39;s
+computer), the list of checks, <strong>View certificate</strong>, <strong>Trust this certificate</strong>, <strong>Validate</strong> and <strong>Copy details</strong>.
+<strong>Sign &gt; Validate signatures</strong> checks everything again, for example after you go online. Empty signature fields are listed
+as &quot;not signed yet&quot;, and a small tick, question mark or cross is drawn on each signature box.</p>
+<p><strong>Why Indian DSC signatures show &quot;unknown&quot; at first.</strong> Indian DSC certificates lead up to the CCA India root certificate,
+which Windows usually does not include (Acrobat shows &quot;unknown&quot; for the same reason until you trust that root). To trust it in
+PDF Studio: download the CCA India root certificate from cca.gov.in, compare its thumbprint with the one published there,
+then open <strong>Sign &gt; Trusted certificates...</strong> (also in Preferences) and click <strong>Add from file...</strong>. Or open a DSC signature&#39;s
+properties, pick the root at the end of the certificate chain and click <strong>Trust this certificate</strong>. The list is kept in
+<code>%APPDATA%\KcsPdfStudio\trusted-certs.json</code> and is used by PDF Studio only; Windows is not changed. Nothing is trusted
+without you asking.</p>
+<p>Good to know: revocation is checked online only when the certificate names a revocation service; offline it says
+&quot;revocation not checked&quot;. Revocation data embedded in a signature (LTV) is not evaluated.</p>
+<h2>Suggestions</h2>
+<p>When the open PDF matches one of the situations below, a thin bar appears under the toolbar with one
+message and one button (at most two bars at once). <strong>Dismiss</strong> hides it for that document until you close
+the app; <strong>Don&#39;t show this again</strong> hides that kind of bar for every document. To turn all of them off,
+untick <strong>Show suggestions</strong> in Preferences (Ctrl+K); <strong>Reset suggestions</strong> there brings hidden ones back.</p>
+<table>
+<thead>
+<tr>
+<th>Bar</th>
+<th>When it appears</th>
+<th>The button</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Password protected</td>
+<td>You opened the PDF with its password.</td>
+<td>Save a copy without password (asks you to type REMOVE PASSWORD; the original stays protected).</td>
+</tr>
+<tr>
+<td>File is large</td>
+<td>The file is larger than 5 MB (change the size in Preferences).</td>
+<td>Opens Export, where Optimize shows the size before and after (Ctrl+Z undoes it).</td>
+</tr>
+<tr>
+<td>Signature spots</td>
+<td>An unsigned, unprotected PDF has phrases like &quot;Authorised Signatory&quot;, &quot;Partner&quot;, &quot;Proprietor&quot; or &quot;Membership No&quot;.</td>
+<td>Opens Multi-Sign (DSC) with those spots found, ready to review and sign.</td>
+</tr>
+<tr>
+<td>Hidden information</td>
+<td>The file names an author, has comments with author names, or carries attached files.</td>
+<td>Lists exactly what will be removed (document details, XMP metadata, comment author names), asks separately about attachments, and removes it. Ctrl+Z undoes it. Nothing on the pages changes.</td>
+</tr>
+<tr>
+<td>Owner restrictions</td>
+<td>The owner has locked printing, copying, editing, comments, forms or page changes.</td>
+<td>Information only.</td>
+</tr>
+<tr>
+<td>Sideways pages</td>
+<td>The text on a page runs sideways or upside down.</td>
+<td>Turns those pages upright in one step (Ctrl+Z undoes it).</td>
+</tr>
+<tr>
+<td>Scan</td>
+<td>Most pages are pictures without text (a scan).</td>
+<td>Opens the OCR tool to make it searchable.</td>
+</tr>
+<tr>
+<td>Sideways scanned pages</td>
+<td>Picture pages whose orientation the OCR engine reads, with high confidence, as sideways or upside down (checked in the background for up to 60 pages).</td>
+<td>Turns those pages upright in one step (Ctrl+Z undoes it).</td>
+</tr>
+<tr>
+<td>Damaged file</td>
+<td>The file had a broken structure that was repaired while opening.</td>
+<td>Rewrites it cleanly, then Save As to a new name.</td>
+</tr>
+<tr>
+<td>Fillable form</td>
+<td>The PDF has form fields to fill in (signature fields alone do not count).</td>
+<td>Opens Fill Forms.</td>
+</tr>
+<tr>
+<td>After merging</td>
+<td>A PDF you just made with Multiple PDFs or Combine Files opens.</td>
+<td>Opens Edit with &quot;Page numbers&quot; ticked: press &quot;Add to every page&quot;.</td>
+</tr>
+<tr>
+<td>Ready to send</td>
+<td>A PDF you just signed with Multi-Sign opens.</td>
+<td>Send check: signatures valid or intact, boxes print, file size, no password, not damaged, who signed. It ends with &quot;Looks good to send&quot; or &quot;Check the items marked !&quot;.</td>
+</tr>
+</tbody></table>
+<p>What the suggestions cannot see: signature spots are found from the text, so they are not found on a scanned
+page (a picture) until it has been made searchable. Sideways scanned pages are found only when the page has
+enough printed text for the OCR engine to be sure; a photo or a nearly empty page is never flagged. Hidden information does not cover names typed on the pages or form entries.
+On a PDF whose owner has restricted it, bars that would change the file are not offered (it cannot be
+changed without the owner password). The bars are checked again after every change; the after-merging and ready-to-send bars only show for the
+file exactly as the tool produced it.</p>
 <h2>Preferences (Ctrl+K)</h2>
 <p>Open <strong>Edit &gt; Preferences</strong> or press Ctrl+K. Everything here takes effect as soon as you press OK.</p>
 <table>
@@ -166,6 +333,10 @@ plus Reason and Location lines when you fill them in. It uses the Myriad Pro fon
 <tr>
 <td>Do not show edit warnings</td>
 <td>Skips the question before redacting or flattening a form. Untick it (Reset all warnings) to see them again.</td>
+</tr>
+<tr>
+<td>Show suggestions</td>
+<td>Turns the suggestion bars (below) on or off. &quot;Suggest a smaller file above ... MB&quot; sets the size for the file-size bar (default 5 MB). &quot;Reset suggestions&quot; brings back the ones you hid with &quot;Don&#39;t show this again&quot;.</td>
 </tr>
 </tbody></table>
 <p><strong>Select tool (V):</strong> drag over text; the selected lines are shaded. Ctrl+C copies, or use the quick actions.
